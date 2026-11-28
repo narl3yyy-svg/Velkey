@@ -2292,12 +2292,17 @@ class MainWindow(Gtk.ApplicationWindow):
         return False
 
     def clear_clipboard(self):
+        # always end the countdown, even when there is nothing left to clear
+        # (something else was copied meanwhile, or Auto-Type used the clipboard)
+        self._clip_deadline = 0
+        self.status_right.set_text(self._hotkey_text())
+        if self._clip_timer:
+            GLib.source_remove(self._clip_timer)
+            self._clip_timer = None
         if self._clip_text is None:
             return
         ours = self._clip_text
         self._clip_text = None
-        self._clip_deadline = 0
-        self.status_right.set_text(self._hotkey_text())
         if getattr(self, "_clip_owned", False):
             # Replace the password with blank text (still marked secret) instead of
             # emptying the clipboard: an empty clipboard makes Klipper put back the
@@ -2310,9 +2315,6 @@ class MainWindow(Gtk.ApplicationWindow):
             if cb.wait_is_text_available() and cb.wait_for_text() == ours:
                 cb.set_text("", -1)
                 cb.clear()
-        if self._clip_timer:
-            GLib.source_remove(self._clip_timer)
-            self._clip_timer = None
 
     def _hotkey_text(self):
         hk = self.app.hotkey

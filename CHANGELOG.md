@@ -5,6 +5,11 @@ While the major number is 0, Velkey is young and things may still change between
 
 The version is set in one place, [`velkey/__init__.py`](velkey/__init__.py). To release a new one: change it there, add a section here, commit, then tag it (`git tag -a v0.2.0 -m "Velkey 0.2.0"` and `git push origin v0.2.0`).
 
+## Unreleased
+
+### Fixed
+- The status bar could keep showing "Clipboard clears in 1s" after the timer ran out, when something else had been copied (or Auto-Type had used the clipboard) during the countdown.
+
 ## [0.1.7] – 2026-11-27
 
 ### Fixed
