@@ -5,6 +5,11 @@ While the major number is 0, Velkey is young and things may still change between
 
 The version is set in one place, [`velkey/__init__.py`](velkey/__init__.py). To release a new one: change it there, add a section here, commit, then tag it (`git tag -a v0.2.0 -m "Velkey 0.2.0"` and `git push origin v0.2.0`).
 
+## [0.1.9] – 2026-11-28
+
+### Fixed
+- Closing Velkey asked "Save changes?" after you had only copied a user name or password, used Auto-Type or opened a URL. Using an entry is no longer counted as a change; its "last used" time is still recorded and written with the next real save.
+
 ## [0.1.8] – 2026-11-28
 
 ### Fixed
@@ -76,6 +81,7 @@ First numbered release.
 - Linux: `./run.sh` or `./install.sh`.
 - macOS (Apple silicon and Intel): `./runmac.sh` or `./installmac.sh` (installs `Velkey.app`).
 
+[0.1.9]: https://github.com/narl3yyy-svg/Velkey/releases/tag/v0.1.9
 [0.1.8]: https://github.com/narl3yyy-svg/Velkey/releases/tag/v0.1.8
 [0.1.7]: https://github.com/narl3yyy-svg/Velkey/releases/tag/v0.1.7
 [0.1.6]: https://github.com/narl3yyy-svg/Velkey/releases/tag/v0.1.6

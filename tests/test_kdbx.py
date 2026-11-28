@@ -77,6 +77,16 @@ class TestRoundTrip(TempDir):
         other.save()                                       # another program really changed it
         self.assertTrue(db.changed_on_disk())
 
+    def test_using_an_entry_is_not_a_change(self):
+        path = self.path("demo.kdbx")
+        db = fast_db(path)
+        e = demo_entry(group(db, "Internet"))
+        db.save()
+        e.touch(modify=False)            # copy / Auto-Type / open URL
+        self.assertFalse(db.modified)    # no "Save changes?" on close
+        e.touch()                        # a real edit
+        self.assertTrue(db.modified)
+
     def test_keyfile(self):
         path, kf = self.path("demo.kdbx"), self.path("demo.keyx")
         kdbx.create_keyfile(kf)

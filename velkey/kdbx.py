@@ -938,12 +938,15 @@ class _Node:
         return e is not None and e <= now_utc()
 
     def touch(self, modify=True):
+        """Record that the entry was used. modify=False (copy, Auto-Type, open
+        URL) only updates the access time, which is written with the next real
+        save: using an entry is not a change worth asking to save."""
         t = _times(self.el)
         now = fmt_time_iso(now_utc())
         _set_text(t, "LastAccessTime", now)
         if modify:
             _set_text(t, "LastModificationTime", now)
-        self.db.modified = True
+            self.db.modified = True
 
     @property
     def parent(self):
