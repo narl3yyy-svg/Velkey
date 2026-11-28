@@ -5,6 +5,11 @@ While the major number is 0, Velkey is young and things may still change between
 
 The version is set in one place, [`velkey/__init__.py`](velkey/__init__.py). To release a new one: change it there, add a section here, commit, then tag it (`git tag -a v0.2.0 -m "Velkey 0.2.0"` and `git push origin v0.2.0`).
 
+## [0.1.10] – 2026-11-28
+
+### Fixed
+- KDE Plasma on Wayland: *Minimize to tray instead of taskbar* left Velkey in the taskbar, and *Lock on minimize* did not lock. GTK is never told about minimizing on Wayland, so Velkey now asks KWin to report it.
+
 ## [0.1.9] – 2026-11-28
 
 ### Fixed
@@ -81,6 +86,7 @@ First numbered release.
 - Linux: `./run.sh` or `./install.sh`.
 - macOS (Apple silicon and Intel): `./runmac.sh` or `./installmac.sh` (installs `Velkey.app`).
 
+[0.1.10]: https://github.com/narl3yyy-svg/Velkey/releases/tag/v0.1.10
 [0.1.9]: https://github.com/narl3yyy-svg/Velkey/releases/tag/v0.1.9
 [0.1.8]: https://github.com/narl3yyy-svg/Velkey/releases/tag/v0.1.8
 [0.1.7]: https://github.com/narl3yyy-svg/Velkey/releases/tag/v0.1.7

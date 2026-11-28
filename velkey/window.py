@@ -1638,13 +1638,23 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def _on_state(self, w, ev):
         if ev.changed_mask & Gdk.WindowState.ICONIFIED and ev.new_window_state & Gdk.WindowState.ICONIFIED:
-            if self.config.get("lock_on_minimize") and self._any_unlocked():
-                GLib.idle_add(lambda: (self.lock(force=True), False)[1])
-            if self.config.get("minimize_to_tray") and self.app.tray and self.app.tray.ok:
-                GLib.idle_add(lambda: (self.hide(), False)[1])
+            self._minimized()
         if ev.changed_mask & Gdk.WindowState.MAXIMIZED:
             self.config.data["maximized"] = bool(ev.new_window_state & Gdk.WindowState.MAXIMIZED)
         return False
+
+    def _minimized(self):
+        """The main window was minimized (GTK tells us on X11; on KDE Wayland a
+        KWin script does, see _kwin_minimized)."""
+        if self.config.get("lock_on_minimize") and self._any_unlocked():
+            GLib.idle_add(lambda: (self.lock(force=True), False)[1])
+        if self.config.get("minimize_to_tray") and self.app.tray and self.app.tray.ok:
+            GLib.idle_add(lambda: (self.hide(), False)[1])
+
+    def _kwin_minimized(self, caption):
+        title = self.get_title() or ""
+        if self.get_visible() and title and caption.startswith(title):  # not a dialog
+            self._minimized()
 
     def _on_configure(self, w, ev):
         if not self.is_maximized():

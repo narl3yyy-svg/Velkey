@@ -114,6 +114,8 @@ class VelkeyApp(Gtk.Application):
             self.window = __import__("velkey.window", fromlist=["MainWindow"]).MainWindow(self)
             self.update_tray()
             self.window.status_right.set_text(self.window._hotkey_text())
+            if autotype.session_type() == "wayland":  # GTK is not told about minimizing there
+                self.probe.watch_minimize(self.window._kwin_minimized)
             if self._start_minimized or self.config.get("start_minimized"):
                 if self.tray and self.tray.ok:
                     self.window.hide()
@@ -133,6 +135,8 @@ class VelkeyApp(Gtk.Application):
 
     def do_shutdown(self):
         """Every way of ending (also macOS Dock → Quit, log out): keep the session."""
+        if self.probe is not None:
+            self.probe.stop_watching()
         if self.window is not None:
             try:
                 self.window.remember_session()

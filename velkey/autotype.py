@@ -933,7 +933,36 @@ class AutoTyper:
 # --------------------------------------------------------------------------
 KWIN_IFACE_XML = """<node><interface name="io.github.velkey.KWin">
 <method name="Window"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/></method>
+<method name="Minimized"><arg type="s" direction="in"/></method>
 </interface></node>"""
+
+# Stays loaded while Velkey runs: reports when one of Velkey's windows is
+# minimized. On Wayland GTK 3 is never told, so "minimize to tray" and "lock
+# on minimize" would otherwise not work.
+MINIMIZE_WATCH_JS = """
+var pid = %d, seen = {};
+function report(w) {
+  if (w.minimized) callDBus(%s, "/io/github/velkey/KWin", "io.github.velkey.KWin", "Minimized", String(w.caption));
+}
+function hook(w) {
+  if (!w || w.pid != pid || seen[w.internalId]) return;
+  seen[w.internalId] = true;
+  if (w.minimizedChanged) w.minimizedChanged.connect(function () { report(w); });
+}
+var ws = workspace.windowList ? workspace.windowList() : workspace.clientList();
+for (var i = 0; i < ws.length; i++) hook(ws[i]);
+if (workspace.windowAdded) workspace.windowAdded.connect(hook);
+else if (workspace.clientAdded) workspace.clientAdded.connect(hook);
+if (workspace.clientMinimized) workspace.clientMinimized.connect(function (w) { if (w.pid == pid) report(w); });
+"""
+MINIMIZE_WATCH_PLUGIN = "velkey-minimize-watch"
+
+
+def _unlink(path):
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
 
 
 class WindowProbe:
@@ -943,6 +972,8 @@ class WindowProbe:
         self._reg = None
         self.last_id = ""
         self.last_pid = 0
+        self._on_minimized = None
+        self._watching = False
         if is_kde() and conn is not None:
             try:
                 info = Gio.DBusNodeInfo.new_for_xml(KWIN_IFACE_XML)
@@ -952,6 +983,11 @@ class WindowProbe:
                 self._reg = None
 
     def _on_call(self, conn, sender, path, iface, method, params, inv):
+        if method == "Minimized":
+            inv.return_value(None)
+            if self._on_minimized is not None:
+                self._on_minimized(params.unpack()[0])
+            return
         caption, cls, wid, pid = params.unpack()
         self.last_id = wid
         try:
@@ -1060,12 +1096,48 @@ class WindowProbe:
         GLib.timeout_add(1500, lambda: (cleanup(), False)[1])
         return True
 
-    def _run_kwin(self, js):
-        """Load and run a one-shot KWin script; returns a function that unloads it."""
+    def watch_minimize(self, cb):
+        """KDE Wayland: call cb(window_title) when one of Velkey's windows is
+        minimized. Returns True if the watch is running."""
+        if self._reg is None or self._watching:
+            return self._watching
+        import json
+        self._unload(MINIMIZE_WATCH_PLUGIN)  # left over from a Velkey that crashed
+        js = MINIMIZE_WATCH_JS % (os.getpid(), json.dumps(self.conn.get_unique_name()))
+        try:
+            self._watch_cleanup = self._run_kwin(js, MINIMIZE_WATCH_PLUGIN)
+        except Exception:
+            return False
+        self._on_minimized = cb
+        self._watching = True
+        return True
+
+    def stop_watching(self):
+        if self._watching:
+            self._watching = False
+            self._on_minimized = None
+            self._unload(MINIMIZE_WATCH_PLUGIN, wait=True)
+            self._watch_cleanup()  # removes the script file
+
+    def _unload(self, plugin, wait=False):
+        try:
+            args = ("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript",
+                    GLib.Variant("(s)", (plugin,)), None, Gio.DBusCallFlags.NONE)
+            if wait:
+                self.conn.call_sync(*args, 1000, None)
+            else:
+                self.conn.call(*args, -1, None, None, None)
+        except Exception:
+            pass
+
+    def _run_kwin(self, js, plugin=None):
+        """Load and run a KWin script; returns a function that unloads it.
+        With a plugin name the script stays loaded until unloaded."""
+        keep = plugin is not None
         fd, path = tempfile.mkstemp(suffix=".js", prefix="velkey-")
         with os.fdopen(fd, "w") as f:
             f.write(js)
-        plugin = "velkey-%d" % random.randint(1, 1 << 30)
+        plugin = plugin or "velkey-%d" % random.randint(1, 1 << 30)
 
         def cleanup():
             try:
@@ -1086,6 +1158,8 @@ class WindowProbe:
                 try:
                     self.conn.call_sync("org.kde.KWin", p, "org.kde.kwin.Script", "run", None, None,
                                         Gio.DBusCallFlags.NONE, 2000, None)
+                    if keep:  # stays loaded; KWin has read the file by then
+                        GLib.timeout_add_seconds(10, lambda: (_unlink(path), False)[1])
                     return cleanup
                 except GLib.Error:
                     continue
