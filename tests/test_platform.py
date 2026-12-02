@@ -29,12 +29,12 @@ class TestMacAutoType(unittest.TestCase):
     def setUp(self):
         from velkey import autotype, macos
         self.at, self.mac = autotype, macos
-        self.saved = (autotype.IS_MAC, macos.IS_MAC, macos._fn, macos.frontmost, macos.HotKey,
+        self.saved = (autotype.env.IS_MAC, macos.IS_MAC, macos._fn, macos.frontmost, macos.HotKey,
                       macos.focused_field)
-        autotype.IS_MAC = macos.IS_MAC = True
+        autotype.env.IS_MAC = macos.IS_MAC = True
 
     def tearDown(self):
-        (self.at.IS_MAC, self.mac.IS_MAC, self.mac._fn, self.mac.frontmost, self.mac.HotKey,
+        (self.at.env.IS_MAC, self.mac.IS_MAC, self.mac._fn, self.mac.frontmost, self.mac.HotKey,
          self.mac.focused_field) = self.saved
 
     def test_app_name_fails_safely_without_macos(self):
