@@ -12,7 +12,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango  # noqa: E402
 
-from . import autotype, kdbx, otp, theme
+from . import autotype, hwkey, kdbx, otp, theme
 
 
 # ---------------------------------------------------------------------------
@@ -1356,8 +1356,28 @@ def ask_master_password(parent, title, text):
     return res
 
 
+def hwkey_combo(slot=0):
+    """'None' / 'YubiKey slot 1' / 'YubiKey slot 2'. Use hwkey_slot() to read it."""
+    c = Gtk.ComboBoxText()
+    c.append("0", "None")
+    for n in hwkey.SLOTS:
+        c.append(str(n), "YubiKey slot %d (experimental)" % n)
+    c.set_active_id(str(slot or 0))
+    c.set_tooltip_text("HMAC-SHA1 challenge-response, compatible with KeePassXC. "
+                       "Uses ykchalresp or ykman.")
+    return c
+
+
+def hwkey_slot(combo):
+    try:
+        return int(combo.get_active_id() or 0)
+    except ValueError:
+        return 0
+
+
 def ask_key(parent, path, error_text=""):
-    """Ask for the password / key file of `path`. Returns (pw, kf) or None."""
+    """Ask for the password / key file / hardware key slot of `path`.
+    Returns (pw, kf, slot) or None; slot 0 means no hardware key."""
     d = make_dialog(parent, "Open “%s”" % os.path.basename(path), "Open", width=460)
     g = grid()
     g.attach(key_label("Password"), 0, 0, 1, 1)
@@ -1382,20 +1402,24 @@ def ask_key(parent, path, error_text=""):
     krow.pack_start(kf, True, True, 0)
     krow.pack_start(br, False, False, 0)
     g.attach(krow, 1, 1, 1, 1)
+    hw = hwkey_combo()
+    if hwkey.available():
+        g.attach(key_label("Hardware key"), 0, 2, 1, 1)
+        g.attach(hw, 1, 2, 1, 1)
     err = Gtk.Label(label=error_text, xalign=0)
     err.get_style_context().add_class("error")
-    g.attach(err, 0, 2, 2, 1)
+    g.attach(err, 0, 3, 2, 1)
     d.get_content_area().add(g)
     d.show_all()
     pw.grab_focus()
     r = d.run()
-    res = (pw.get_text(), kf.get_text().strip() or None) if r == Gtk.ResponseType.OK else None
+    res = (pw.get_text(), kf.get_text().strip() or None, hwkey_slot(hw)) if r == Gtk.ResponseType.OK else None
     d.destroy()
     return res
 
 
 class MasterKeyDialog(Gtk.Dialog):
-    def __init__(self, parent, title="Change Master Key", intro=None):
+    def __init__(self, parent, title="Change Master Key", intro=None, hardware_key=True, slot=0):
         super().__init__(title=title, transient_for=parent, modal=True)
         self.set_default_size(520, -1)
         self.add_button("Cancel", Gtk.ResponseType.CANCEL)
@@ -1450,6 +1474,18 @@ class MasterKeyDialog(Gtk.Dialog):
         krow.pack_start(cr, False, False, 0)
         g.attach(krow, 0, r, 2, 1)
         r += 1
+        self.hw = hwkey_combo(slot)
+        if hardware_key and hwkey.available():
+            g.attach(key_label("Hardware key"), 0, r, 1, 1)
+            g.attach(self.hw, 1, r, 1, 1)
+            r += 1
+            note = Gtk.Label(label="Experimental: also needs the YubiKey every time the database is opened. "
+                                   "Program a second key with the same secret as a backup.", xalign=0)
+            note.set_line_wrap(True)
+            note.get_style_context().add_class("dim")
+            g.attach(note, 0, r, 2, 1)
+            r += 1
+        self.slot = 0
         self.err = Gtk.Label(xalign=0)
         self.err.get_style_context().add_class("error")
         g.attach(self.err, 0, r, 2, 1)
@@ -1481,7 +1517,8 @@ class MasterKeyDialog(Gtk.Dialog):
         fc.destroy()
 
     def get_result(self):
-        """Loop until valid; returns (password or None, keyfile or None) or None if cancelled."""
+        """Loop until valid; returns (password or None, keyfile or None) or None if cancelled.
+        The chosen hardware key slot (0 = none) is in self.slot afterwards."""
         while True:
             if self.run() != Gtk.ResponseType.OK:
                 return None
@@ -1501,6 +1538,7 @@ class MasterKeyDialog(Gtk.Dialog):
                 continue
             if pw is not None and pw == "" and kf:
                 pw = None
+            self.slot = hwkey_slot(self.hw) if self.hw.get_parent() is not None else 0
             if pw is not None and len(pw) < 8 and not confirm(
                     self, "Weak master password", "Your master password is very short. Use it anyway?", "Use it"):
                 continue

@@ -13,7 +13,7 @@ import time
 
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango
 
-from . import autotype, browser, dialogs, kdbx, merge, otp, theme, touchid
+from . import autotype, browser, dialogs, hwkey, kdbx, merge, otp, theme, touchid
 
 APP_NAME = "Velkey"
 MASK = "••••••••"
@@ -494,6 +494,14 @@ class MainWindow(Gtk.ApplicationWindow):
         krow.pack_start(self.unlock_kf, True, True, 0)
         krow.pack_start(kb, False, False, 0)
         card.pack_start(krow, False, False, 0)
+        self.unlock_hw_row = Gtk.Box(spacing=6)
+        self.unlock_hw_row.pack_start(Gtk.Label(label="Hardware key"), False, False, 0)
+        self.unlock_hw = dialogs.hwkey_combo()
+        self.unlock_hw_row.pack_start(self.unlock_hw, True, True, 0)
+        self.unlock_hw_row.set_no_show_all(True)
+        self.unlock_hw.show()
+        self.unlock_hw_row.get_children()[0].show()
+        card.pack_start(self.unlock_hw_row, False, False, 0)
         self.unlock_err = Gtk.Label(xalign=0)
         self.unlock_err.get_style_context().add_class("error")
         self.unlock_err.set_line_wrap(True)
@@ -802,6 +810,9 @@ class MainWindow(Gtk.ApplicationWindow):
             self.unlock_file.set_text(path.replace(os.path.expanduser("~"), "~"))
             kf = self.config.get("last_keyfiles").get(path, "")
             self.unlock_kf.set_text(kf)
+            slot = self.config.get("hwkey_slots", {}).get(path, 0)
+            self.unlock_hw.set_active_id(str(slot))
+            self.unlock_hw_row.set_visible(bool(slot) or hwkey.available())
         else:
             self.unlock_file.set_text("Open a KeePass database (.kdbx) to get started")
         self.stack.set_visible_child_name("unlock")
@@ -941,13 +952,15 @@ class MainWindow(Gtk.ApplicationWindow):
             return
         path = self.db_path
         doc = self.doc
-        self.unlock_err.set_text("")
+        slot = dialogs.hwkey_slot(self.unlock_hw) if self.unlock_hw_row.get_visible() else 0
+        challenge = hwkey.challenger(slot) if slot else None
+        self.unlock_err.set_text("Touch your YubiKey if it blinks…" if slot else "")
         self._set_unlock_busy(True)
         self._typed_pw = None if self._unlock_via_touch else pw  # for the Touch ID offer
 
         def work():
             try:
-                db = kdbx.Database.open(path, pw if (pw or not kf) else None, kf, allow_expensive_kdf)
+                db = kdbx.Database.open(path, pw if (pw or not kf) else None, kf, allow_expensive_kdf, challenge)
                 GLib.idle_add(self._unlock_done, db, kf, None, doc)
             except Exception as e:  # noqa
                 GLib.idle_add(self._unlock_done, None, kf, e, doc)
@@ -978,7 +991,7 @@ class MainWindow(Gtk.ApplicationWindow):
                                          "master key changed?). Type it once; Velkey will offer Touch ID again.")
                 self.config.data.setdefault("touchid_declined", {}).pop(self.db_path, None)
             elif isinstance(err, kdbx.InvalidKey):
-                self.unlock_err.set_text("Wrong master password or key file.")
+                self.unlock_err.set_text("Wrong master password, key file or hardware key.")
             elif isinstance(err, FileNotFoundError):
                 self.unlock_err.set_text("File not found.")
             else:
@@ -986,8 +999,10 @@ class MainWindow(Gtk.ApplicationWindow):
             self.unlock_pw.grab_focus()
             self.unlock_pw.select_region(0, -1)
             return False
+        self.unlock_err.set_text("")
         self.unlock_pw.set_text("")
         self.keyfile = kf
+        self._remember_hwkey(db)
         self.config.add_recent(db.path, kf)
         self.load_db(db)
         if typed and not via_touch:
@@ -1134,18 +1149,22 @@ class MainWindow(Gtk.ApplicationWindow):
         if res is None:
             return
         pw, kf = res
+        slot = d.slot
+        if not self._hwkey_works(slot):
+            return
         name = os.path.splitext(os.path.basename(path))[0]
-        self.set_status("Creating database…")
+        self.set_status("Touch your YubiKey if it blinks…" if slot else "Creating database…")
         while Gtk.events_pending():
             Gtk.main_iteration()
         try:
-            db = kdbx.Database.create(path, pw, kf, name)
+            db = kdbx.Database.create(path, pw, kf, name, hwkey.challenger(slot) if slot else None)
             db.save()
         except Exception as e:
             dialogs.error(self, "Could not create database", str(e))
             return
         self._make_room()
         self.keyfile = kf
+        self._remember_hwkey(db)
         self.config.add_recent(path, kf)
         self.load_db(db)
         self.set_status("Database created", 4)
@@ -1223,7 +1242,8 @@ class MainWindow(Gtk.ApplicationWindow):
                 shutil.copy2(db.path, db.path + ".bak")
                 self._backed_up.add(db.path)
             if db._transformed is None:
-                self._run_busy("Deriving key…", lambda: db._derive(db._composite), lambda r: setattr(db, "_transformed", r))
+                self._run_busy("Touch your hardware key if it blinks…" if db.uses_hardware_key else "Deriving key…",
+                               lambda: db._derive(), lambda r: setattr(db, "_transformed", r))
             cur = self.selected_group()
             if cur is not None:
                 kdbx._set_text(db.meta, "LastSelectedGroup", cur.uuid)
@@ -1297,9 +1317,10 @@ class MainWindow(Gtk.ApplicationWindow):
             res = dialogs.ask_key(self, path, err)
             if res is None:
                 return
-            pw, kf = res
+            pw, kf, slot = res
+            cr = hwkey.challenger(slot) if slot else None
             try:
-                src = self._open_other(lambda allow: kdbx.Database.open(path, pw if (pw or not kf) else None, kf, allow))
+                src = self._open_other(lambda allow: kdbx.Database.open(path, pw if (pw or not kf) else None, kf, allow, cr))
                 if src is None:
                     return
             except kdbx.InvalidKey:
@@ -1332,6 +1353,31 @@ class MainWindow(Gtk.ApplicationWindow):
         self.refresh_all()
         self.update_title()
         self.set_status("Deletion undone" + ("" if self.db.modified else " (the file already has these items)"), 5)
+
+    def _remember_hwkey(self, db):
+        """Remember which YubiKey slot opens this file (not a secret)."""
+        slots = self.config.get("hwkey_slots", {})
+        slot = getattr(db._challenge, "slot", 0) if db.uses_hardware_key else 0
+        if slot:
+            slots[db.path] = slot
+        else:
+            slots.pop(db.path, None)
+        self.config.data["hwkey_slots"] = slots
+
+    def _hwkey_works(self, slot):
+        """Try the key once before it protects a database, so a slot that is
+        not set up can't lock anyone out."""
+        if not slot:
+            return True
+        try:
+            self._run_busy("Touch your YubiKey if it blinks…", lambda: hwkey.challenge(slot, os.urandom(32)),
+                           lambda _r: None)
+            return True
+        except hwkey.HwKeyError as e:
+            dialogs.error(self, "The hardware key did not work", str(e))
+            return False
+        finally:
+            self._default_status()
 
     def _confirm_expensive_kdf(self, err):
         """A file whose unauthenticated header asks for huge memory / time:
@@ -1523,7 +1569,7 @@ class MainWindow(Gtk.ApplicationWindow):
         d = dialogs.MasterKeyDialog(self, "Protect the Exported File",
                                     "The exported file is encrypted. Choose a password for it: you will need "
                                     "it to import %s into another database." %
-                                    ("the entry" if len(entries) == 1 else "the %d entries" % len(entries)))
+                                    ("the entry" if len(entries) == 1 else "the %d entries" % len(entries)), hardware_key=False)
         res = d.get_result()
         d.destroy()
         if res is None:
@@ -1566,10 +1612,11 @@ class MainWindow(Gtk.ApplicationWindow):
                 res = dialogs.ask_key(self, path, err)
                 if res is None:
                     return
-                pw, kf = res
+                pw, kf, slot = res
+                cr = hwkey.challenger(slot) if slot else None
                 try:
                     box = {}
-                    opener = lambda allow=False: kdbx.Database.open(path, pw if (pw or not kf) else None, kf, allow)
+                    opener = lambda allow=False: kdbx.Database.open(path, pw if (pw or not kf) else None, kf, allow, cr)
                     try:
                         self._run_busy("Opening…", opener, lambda db: box.setdefault("db", db))
                     except kdbx.KdfTooExpensive as e:
@@ -2804,14 +2851,18 @@ class MainWindow(Gtk.ApplicationWindow):
     def change_master_key(self):
         if self.db is None:
             return
-        d = dialogs.MasterKeyDialog(self)
+        d = dialogs.MasterKeyDialog(self, slot=self.config.get("hwkey_slots", {}).get(self.db.path, 0))
         res = d.get_result()
         d.destroy()
         if res is None:
             return
         pw, kf = res
-        self.db.set_credentials(pw, kf)
+        slot = d.slot
+        if not self._hwkey_works(slot):
+            return
+        self.db.set_credentials(pw, kf, hwkey.challenger(slot) if slot else None)
         self.keyfile = kf
+        self._remember_hwkey(self.db)
         self.config.add_recent(self.db.path, kf)
         self.changed(refresh=False)
         if self.save(keep_deletions=True):

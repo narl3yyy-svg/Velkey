@@ -197,6 +197,20 @@ Copies keep everything: password, 2FA code, attachments, icon, Auto-Type rules a
 
 ---
 
+## 🔑 YubiKey unlock (experimental)
+
+A database can also require a **YubiKey**, on top of the master password or key file. Velkey does this the same way as KeePassXC (HMAC-SHA1 challenge-response), so a database protected like this in KeePassXC opens in Velkey and the other way round.
+
+- **What you need:** a YubiKey with a slot set up for *HMAC-SHA1 challenge-response* (e.g. `ykman otp chalresp --generate 2`), and Yubico's `ykchalresp` (package *yubikey-personalization*) or `ykman` (*yubikey-manager*) installed. Without one of those tools the option doesn't appear.
+- **Open:** pick *YubiKey slot 1* or *2* under **Hardware key** on the unlock screen, then unlock and touch the key if it blinks. Velkey remembers the slot for that file.
+- **Turn it on or off:** *File → Change Master Key…*, or choose it when creating a new database. Velkey tries the key once before it uses it, so a slot that isn't set up can't lock you out.
+- **Keep a backup key.** Without the YubiKey the database can't be opened. Program a second YubiKey with the same secret.
+
+> [!WARNING]
+> This is **experimental**. It follows KeePassXC's published source and is tested against a software stand-in for the YubiKey, but it hasn't yet been checked with a real YubiKey on both apps. Keep a copy of your database without the hardware key until you have opened the protected one in KeePassXC as well. OnlyKey and other keys aren't supported yet.
+
+---
+
 ## ⏱ Two-factor codes (TOTP)
 
 1. On the website, start setting up an **authenticator app**. Next to the QR code there is usually a link like *"Can't scan it?"* that shows the **setup key**.

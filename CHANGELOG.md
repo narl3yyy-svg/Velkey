@@ -20,6 +20,7 @@ The version is set in one place, [`velkey/__init__.py`](velkey/__init__.py). To 
 
 ### Added
 - **Merge.** When a sync tool or another KeePass app changed the database file while Velkey had it open, saving now offers **Merge and Save** (the default), **Overwrite** or **Cancel**. Merging works like KeePassXC: entries and groups are matched by their ID, the newer change wins and the other version is kept in the entry's history, moves and deletions carry over, and attachments and custom icons come along. New *File → Merge From Database…* merges any other copy of the database.
+- **YubiKey unlock (experimental).** A database can require a YubiKey (HMAC-SHA1 challenge-response, compatible with KeePassXC) in addition to its password or key file: choose the slot on the unlock screen, when creating a database or in *File → Change Master Key…*. Needs Yubico's `ykchalresp` or `ykman`; the option is hidden without them. Not yet verified with a real YubiKey.
 - *Tools → Options → Auto-Type → Strict address match* (off by default): only type into a page on the entry's exact host or below it.
 
 ## [0.1.10] – 2026-11-28

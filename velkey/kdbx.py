@@ -309,13 +309,18 @@ def create_keyfile(path):
         f.write(xml)
 
 
-def composite_key(password, keyfile):
+def key_parts(password, keyfile):
+    """Hashes of the static key components, in KeePass order."""
     parts = b""
     if password is not None and (password != "" or not keyfile):
         parts += crypto.sha256(password.encode("utf-8"))
     if keyfile:
         parts += keyfile_hash(keyfile)
-    return crypto.sha256(parts)
+    return parts
+
+
+def composite_key(password, keyfile):
+    return crypto.sha256(key_parts(password, keyfile))
 
 
 # --------------------------------------------------------------------------
@@ -331,7 +336,9 @@ class Database:
         self.compression = 1
         self.kdf = {}               # variant dict (KDBX4 style)
         self.public_custom_data = None
-        self._composite = None
+        self._composite = None      # hash of password / key file (without hardware key)
+        self._key_parts = b""
+        self._challenge = None      # hardware key: seed -> HMAC-SHA1 response (see hwkey.py)
         self._transformed = None    # cached transformed key for current kdf salt
         self.modified = False
         self.file_mtime = None
@@ -339,10 +346,11 @@ class Database:
 
     # ---------------------------------------------------------------- open
     @classmethod
-    def open(cls, path, password=None, keyfile=None, allow_expensive_kdf=False):
+    def open(cls, path, password=None, keyfile=None, allow_expensive_kdf=False, challenge=None):
         """Raises KdfTooExpensive (before any key derivation) when the file
         asks for an unreasonable amount of memory or time, unless
-        allow_expensive_kdf is True."""
+        allow_expensive_kdf is True. `challenge`: hardware key callable
+        (bytes -> 20-byte HMAC-SHA1 response), see hwkey.challenger()."""
         db = cls()
         db.allow_expensive_kdf = allow_expensive_kdf
         db.path = path
@@ -350,9 +358,25 @@ class Database:
             data = f.read()
         db.file_mtime = os.path.getmtime(path)
         db.file_hash = hashlib.sha256(data).hexdigest()
-        db._composite = composite_key(password, keyfile)
+        db._set_key(password, keyfile, challenge)
         db._load(data)
         return db
+
+    def _set_key(self, password, keyfile, challenge=None):
+        self._key_parts = key_parts(password, keyfile)
+        self._composite = crypto.sha256(self._key_parts)
+        self._challenge = challenge
+
+    @property
+    def uses_hardware_key(self):
+        return self._challenge is not None
+
+    def _challenge_hash(self, seed):
+        """SHA-256 of the hardware key's response to `seed` (KeePassXC)."""
+        resp = self._challenge(seed)
+        if not isinstance(resp, (bytes, bytearray)) or len(resp) != 20:
+            raise KdbxError("The hardware key gave an invalid response")
+        return crypto.sha256(bytes(resp))
 
     @classmethod
     def open_like(cls, db, path=None, allow_expensive_kdf=False):
@@ -364,7 +388,7 @@ class Database:
             data = f.read()
         new.file_mtime = os.path.getmtime(new.path)
         new.file_hash = hashlib.sha256(data).hexdigest()
-        new._composite = db._composite
+        new._composite, new._key_parts, new._challenge = db._composite, db._key_parts, db._challenge
         new.allow_expensive_kdf = allow_expensive_kdf
         new._load(data)
         return new
@@ -428,8 +452,15 @@ class Database:
         except KdfTooExpensive:
             if not getattr(self, "allow_expensive_kdf", False):
                 raise
-        transformed = self._derive(self._composite)
-        key = crypto.sha256(master_seed + transformed)
+        if major >= 4:
+            transformed = self._derive()
+            key = crypto.sha256(master_seed + transformed)
+        else:
+            # KDBX 3.1 (KeePassXC): the hardware key answers the master seed,
+            # and its response joins the final key after the derivation
+            transformed = self._derive(self._composite)
+            cr = self._challenge_hash(master_seed) if self._challenge else b""
+            key = crypto.sha256(master_seed + cr + transformed)
 
         if major >= 4:
             sha = r.read(32)
@@ -482,7 +513,9 @@ class Database:
             stream_key = fields.get(8, b"")
             self.binaries = []
 
-        self._transformed = transformed
+        # a 3.1 file is saved as KDBX 4, where the hardware key's response is
+        # part of the derived key: derive again (and ask the key) on save
+        self._transformed = None if (major < 4 and self._challenge) else transformed
         stream = self._make_stream(stream_id, stream_key)
         try:
             self.root = ET.fromstring(xml)
@@ -512,7 +545,15 @@ class Database:
         if not hmac.compare_digest(crypto.sha256(header), want):
             raise KdbxError("Header checksum mismatch: the file header was modified (file corrupted or tampered with)")
 
-    def _derive(self, composite):
+    def _derive(self, composite=None):
+        """Transformed key. Without `composite`, the KDBX 4 composite key:
+        password / key file hashes, plus the hardware key's answer to the
+        KDF seed when one is used."""
+        if composite is None:
+            composite = self._composite
+            if self._challenge is not None:
+                seed = self.kdf.get("S", (0, b""))[1]
+                composite = crypto.sha256(self._key_parts + self._challenge_hash(seed))
         uid = self.kdf["$UUID"][1]
         if uid in (KDF_AES, KDF_AES_KDBX3):
             return crypto.aes_kdf(composite, self.kdf["S"][1], self.kdf["R"][1])
@@ -670,7 +711,7 @@ class Database:
 
     def serialize(self):
         if self._transformed is None:
-            self._transformed = self._derive(self._composite)
+            self._transformed = self._derive()
         master_seed = crypto.random_bytes(32)
         iv = crypto.random_bytes(12 if self.cipher == CIPHER_CHACHA else 16)
         if self.cipher not in (CIPHER_AES, CIPHER_CHACHA):
@@ -772,8 +813,9 @@ class Database:
         self.binaries = new
 
     # ------------------------------------------------------------ key mgmt
-    def set_credentials(self, password, keyfile):
-        self._composite = composite_key(password, keyfile)
+    def set_credentials(self, password, keyfile, challenge=None):
+        """New master key. `challenge`: hardware key callable, or None."""
+        self._set_key(password, keyfile, challenge)
         self.regenerate_kdf_salt()
         self._set_meta_time("MasterKeyChanged")
         self.modified = True
@@ -807,10 +849,10 @@ class Database:
 
     # --------------------------------------------------------------- create
     @classmethod
-    def create(cls, path, password, keyfile=None, name="Database"):
+    def create(cls, path, password, keyfile=None, name="Database", challenge=None):
         db = cls()
         db.path = path
-        db._composite = composite_key(password, keyfile)
+        db._set_key(password, keyfile, challenge)
         db.cipher = CIPHER_AES
         db.kdf = {"$UUID": (VD_BYTES, KDF_ARGON2D), "S": (VD_BYTES, crypto.random_bytes(32)),
                   "P": (VD_UINT32, 2), "M": (VD_UINT64, 64 * 1024 * 1024),

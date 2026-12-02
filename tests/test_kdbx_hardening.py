@@ -58,7 +58,7 @@ XML3 = """<?xml version="1.0" encoding="utf-8" standalone="yes"?>
 </Group></Root></KeePassFile>"""
 
 
-def write_kdbx3(path, password=PW, comment=b"demo", header_hash="auto", tamper_comment=None):
+def write_kdbx3(path, password=PW, comment=b"demo", header_hash="auto", tamper_comment=None, cr=None):
     """A minimal KDBX 3.1 file (AES, AES-KDF, no compression). With
     tamper_comment the header is changed after HeaderHash was computed."""
     seed, tseed, iv, start = os.urandom(32), os.urandom(32), os.urandom(16), os.urandom(32)
@@ -82,7 +82,10 @@ def write_kdbx3(path, password=PW, comment=b"demo", header_hash="auto", tamper_c
                       eid=base64.b64encode(os.urandom(16)).decode()).encode()
     blocks = struct.pack("<I32sI", 0, crypto.sha256(xml), len(xml)) + xml
     blocks += struct.pack("<I32sI", 1, bytes(32), 0)
-    key = crypto.sha256(seed + crypto.aes_kdf(kdbx.composite_key(password, None), tseed, rounds))
+    # KeePassXC KDBX 3.1 with a hardware key: SHA-256 of its answer to the
+    # master seed sits between master seed and derived key
+    extra = crypto.sha256(cr(seed)) if cr else b""
+    key = crypto.sha256(seed + extra + crypto.aes_kdf(kdbx.composite_key(password, None), tseed, rounds))
     payload = crypto.aes_cbc_encrypt(key, iv, start + blocks)
     if tamper_comment is not None:
         hdr = header(tamper_comment)
