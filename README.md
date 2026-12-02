@@ -220,6 +220,8 @@ Velkey minimizes itself and types into the window you were in before. It types *
 In a **browser**, Velkey reads the page's real **URL** from the browser's own session file, so it knows the actual site even when the window just says *"Example Mail - Helium"*. This works with Chrome, Chromium, Helium, Brave, Vivaldi, Edge, Opera, Firefox, LibreWolf and Zen (including Flatpak and Snap). Then an entry matches when:
 
 - its **URL** is on the same site: an entry for `https://accounts.google.com` ↔ a tab on `mail.google.com`
+  - "Same site" uses the [Public Suffix List](https://publicsuffix.org) that ships with Velkey, so pages people can create for themselves on a shared host are kept apart: an entry for `alice.github.io` never matches `evil.github.io` (the same goes for `vercel.app`, `myshopify.com`, `s3.amazonaws.com` and thousands more).
+  - Want it stricter? *Tools → Options → Auto-Type → Strict address match* only accepts the entry's exact host or a page below it: an entry for `example.com` fits `login.example.com`, but an entry for `accounts.google.com` no longer fits `mail.google.com`.
 - one of its **window rules** (Edit Entry → *Auto-Type* tab) fits. A rule that is a web address is checked against the page URL, e.g. `https://login.example.com/users/*` (KeePass's `??:URL:https://…` form works too)
 
 When the URL is known, a page that only *looks* right (same title, different domain) is **not** matched. In other apps, or if the URL can't be found, Velkey falls back to the window title:

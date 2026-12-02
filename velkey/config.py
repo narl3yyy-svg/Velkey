@@ -27,6 +27,7 @@ DEFAULTS = {
     "autotype_hotkey": "Ctrl+Alt+Shift+Z",
     "autotype_match_url": True,
     "autotype_require_match": True,
+    "autotype_strict_host": False,    # entry host must be the page host or a parent of it
     "autotype_password_field_only": True,
     "autotype_paste_unknown": True,   # paste characters the keyboard layout cannot type
     "autotype_always_show_dialog": False,

@@ -2413,7 +2413,8 @@ class MainWindow(Gtk.ApplicationWindow):
         if (cls and "velkey" in cls.lower()) or (title and title.endswith("— " + APP_NAME)):
             self._autotype_refused("Click into the login form of the site first, then use Auto-Type.")
             return
-        seq = autotype.match_sequence(e, title, True, self._page_url(title, cls))
+        seq = autotype.match_sequence(e, title, True, self._page_url(title, cls),
+                                       self.config.get("autotype_strict_host"))
         if seq is None and require:
             if not title:
                 why = "Velkey could not detect the active window, so it cannot check that it belongs to “%s”." % e.title
@@ -2490,7 +2491,8 @@ class MainWindow(Gtk.ApplicationWindow):
         open_dbs = [d.db for d in self.docs() if d.db is not None]  # every unlocked tab
         matches = []
         for db in open_dbs:
-            matches += autotype.find_matches(db, title, self.config.get("autotype_match_url"), url)
+            matches += autotype.find_matches(db, title, self.config.get("autotype_match_url"), url,
+                                             self.config.get("autotype_strict_host"))
         require = self.config.get("autotype_require_match")
         if not matches and not url and title and _tries < 2:
             # browsers save the tab list ~2.5 s after a page loads: look again shortly

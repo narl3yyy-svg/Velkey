@@ -5,6 +5,14 @@ While the major number is 0, Velkey is young and things may still change between
 
 The version is set in one place, [`velkey/__init__.py`](velkey/__init__.py). To release a new one: change it there, add a section here, commit, then tag it (`git tag -a v0.2.0 -m "Velkey 0.2.0"` and `git push origin v0.2.0`).
 
+## [Unreleased]
+
+### Security
+- Auto-Type could type a password saved for one site into another person's site on the same shared host, e.g. an entry for `alice.github.io` into a page on `evil.github.io` (also `vercel.app`, `myshopify.com`, `s3.amazonaws.com` and similar). Velkey now decides what counts as "the same site" with the Public Suffix List, which ships with Velkey (nothing is downloaded). Matching by window title uses the same rules.
+
+### Added
+- *Tools → Options → Auto-Type → Strict address match* (off by default): only type into a page on the entry's exact host or below it.
+
 ## [0.1.10] – 2026-11-28
 
 ### Fixed

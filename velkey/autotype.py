@@ -27,7 +27,7 @@ import gi
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gio, GLib  # noqa: E402
 
-from . import browser, otp
+from . import browser, otp, psl
 
 DEFAULT_SEQUENCE = "{USERNAME}{TAB}{PASSWORD}{ENTER}"
 
@@ -216,22 +216,14 @@ def _wild(pattern, title):
     return fnmatch.fnmatchcase(title.lower(), p.lower())
 
 
-_SLD = {"co", "com", "org", "net", "ac", "gov", "edu"}
-
-
 def _domain_hit(text, title_lower):
     """An entry titled 'google.com' (or with URL accounts.google.com) matches a
-    browser window titled 'Google - Mozilla Firefox': compare the main domain
-    label as a whole word."""
+    browser window titled 'Google - Mozilla Firefox': compare the name part of
+    the registrable domain (Public Suffix List) as a whole word. For
+    alice.github.io that is 'alice', never 'github'."""
     if " " in text or "." not in text:
         return False
-    host = text.split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0]
-    parts = [p for p in host.split(".") if p]
-    if len(parts) < 2:
-        return False
-    label = parts[-2]
-    if label in _SLD and len(parts) >= 3:
-        label = parts[-3]
+    label = psl.site_label(psl.hostname(text))
     if len(label) < 3:
         return False
     return re.search(r"(?<![a-z0-9])%s(?![a-z0-9])" % re.escape(label), title_lower) is not None
@@ -246,10 +238,11 @@ def _assoc_hit(pattern, title, url):
     return bool(title) and _wild(p, title)
 
 
-def match_sequence(e, window_title, match_url=True, url=""):
+def match_sequence(e, window_title, match_url=True, url="", strict_host=False):
     """The sequence to type if entry `e` belongs to the window titled
     `window_title`, else None. `url` is the page URL when the window is a
-    browser and it could be found (see browser.py)."""
+    browser and it could be found (see browser.py). `strict_host`: the entry's
+    host must be the page's host or a parent of it (see browser.same_site)."""
     title = window_title or ""
     if not title and not url:
         return None
@@ -260,8 +253,7 @@ def match_sequence(e, window_title, match_url=True, url=""):
     if url and e.url and "://" in url:
         # the real URL is known: the entry's site must match it, a look-alike
         # page title is not enough (protects against phishing pages)
-        return e.effective_sequence() if browser.site(e.url if "://" in e.url else "http://" + e.url) \
-            == browser.site(url) else None
+        return e.effective_sequence() if browser.same_site(e.url, url, strict_host) else None
     t = e.title.strip().lower()
     if t and (t in tl or _domain_hit(t, tl)):
         return e.effective_sequence()
@@ -272,7 +264,7 @@ def match_sequence(e, window_title, match_url=True, url=""):
     return None
 
 
-def find_matches(db, window_title, match_url=True, url=""):
+def find_matches(db, window_title, match_url=True, url="", strict_host=False):
     res = []
     if not window_title and not url:
         return res
@@ -282,7 +274,7 @@ def find_matches(db, window_title, match_url=True, url=""):
         g = e.parent
         if g is not None and not g.effective("autotype_enabled"):
             continue
-        seq = match_sequence(e, window_title, match_url, url)
+        seq = match_sequence(e, window_title, match_url, url, strict_host)
         if seq is not None:
             res.append((e, seq))
     return res

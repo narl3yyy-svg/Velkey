@@ -67,6 +67,7 @@ class TestLz4(unittest.TestCase):
     def test_title_names_site(self):
         self.assertTrue(browser._title_names_site("Login - Example Bank", "https://login.examplebank.com/"))
         self.assertFalse(browser._title_names_site("Login - Example Bank", "https://evil.test/"))
+        self.assertFalse(browser._title_names_site("GitHub Pages", "https://evil.github.io/"))
 
 
 if __name__ == "__main__":

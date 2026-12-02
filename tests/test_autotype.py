@@ -25,6 +25,26 @@ class TestMatching(TempDir):
         self.assertFalse(self.match("Example Shop - Helium", "https://example.com.evil.test/"))
         self.assertFalse(self.match("Example Shop - Helium", "https://examp1e.com/"))
 
+    def test_shared_hosting_tenants_never_match(self):
+        self.e.url = "https://alice.github.io/login"
+        self.assertTrue(self.match("Sign in - Helium", "https://alice.github.io/login"))
+        self.assertFalse(self.match("Sign in - Helium", "https://evil.github.io/login"))
+        self.e.url = "https://myapp.vercel.app/"
+        self.assertFalse(self.match("Sign in - Helium", "https://phish.vercel.app/"))
+
+    def test_strict_host_option(self):
+        e = self.e  # https://shop.example.com/login
+        self.assertIsNotNone(autotype.match_sequence(e, "x", True, "https://shop.example.com/a", True))
+        self.assertIsNotNone(autotype.match_sequence(e, "x", True, "https://eu.shop.example.com/a", True))
+        self.assertIsNone(autotype.match_sequence(e, "x", True, "https://accounts.example.com/", True))
+
+    def test_title_match_uses_the_tenant_name_not_the_host(self):
+        self.e.url = "https://alice.github.io/"
+        self.e.title = "Alice blog"
+        self.assertFalse(self.match("GitHub — Mozilla Firefox"))
+        self.assertTrue(autotype._domain_hit("alice.github.io", "alice's page — firefox"))
+        self.assertFalse(autotype._domain_hit("alice.github.io", "github — firefox"))
+
     def test_lookalike_title_is_not_enough_when_url_known(self):
         self.assertFalse(self.match("Example Shop login", "https://phish.test/"))
 

@@ -23,6 +23,8 @@ import re
 import struct
 import time
 
+from . import psl
+
 HOME = os.path.expanduser("~")
 MAX_AGE = 3 * 24 * 3600      # ignore session files of browsers not used lately
 SEPARATORS = (" - ", " — ", " – ", " | ")
@@ -209,12 +211,34 @@ def _page_titles(window_title):
 
 
 def site(url):
-    """Registrable domain: https://accounts.google.com/x -> google.com"""
-    host = url.split("://", 1)[-1].split("/", 1)[0].split("@")[-1].split(":", 1)[0].lower().strip(".")
-    parts = host.split(".")
-    if len(parts) >= 3 and parts[-2] in ("co", "com", "org", "net", "ac", "gov", "edu") and len(parts[-1]) == 2:
-        return ".".join(parts[-3:])
-    return ".".join(parts[-2:])
+    """Registrable domain (eTLD+1, by the Public Suffix List):
+    https://accounts.google.com/x -> google.com, https://alice.github.io ->
+    alice.github.io. IP addresses and single-label hosts are returned whole."""
+    return psl.registrable_domain(psl.hostname(url))
+
+
+def _bare(host):
+    return host[4:] if host.startswith("www.") and host.count(".") >= 2 else host
+
+
+def same_site(entry_url, page_url, strict=False):
+    """True if an entry saved for `entry_url` may be typed into `page_url`.
+
+    Default: both are on the same registrable domain (accounts.google.com and
+    mail.google.com; never alice.github.io and evil.github.io).
+    strict: the entry's host must be the page's host or a parent of it
+    (example.com fits login.example.com, login.example.com does not fit
+    www.example.com); a leading "www." is ignored."""
+    eh, ph = psl.hostname(entry_url), psl.hostname(page_url)
+    if not eh or not ph:
+        return False
+    es, ps = site(entry_url), site(page_url)
+    if es != ps:
+        return False
+    if not strict:
+        return True
+    eh, ph = _bare(eh), _bare(ph)
+    return ph == eh or ph.endswith("." + eh)
 
 
 def _session_files():
@@ -236,7 +260,9 @@ def _session_files():
 def _title_names_site(page_title, url):
     """True if a word of the page title is part of the site's name:
     'Login - Example Bank' and https://login.examplebank.com/..."""
-    name = site(url).split(".")[0]
+    name = psl.site_label(psl.hostname(url))
+    if not name:
+        return False
     words = re.findall(r"[a-z0-9]{3,}", page_title.lower())
     return any(w in name for w in words if len(w) >= 4 or w == name)
 

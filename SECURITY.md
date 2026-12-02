@@ -25,7 +25,7 @@ Only the latest version on the `main` branch receives security fixes.
 - **Encryption:** databases use the standard KeePass KDBX 4 format (AES-256 or ChaCha20, Argon2 key derivation). The cryptography itself is done by the system's **OpenSSL** library, not custom code. Every file is integrity-checked (HMAC), so a modified or corrupted database is rejected.
 - **Nothing leaves your computer:** Velkey has no network code, no telemetry and no auto-update.
 - **Clipboard:** copied passwords are wiped after a timeout (12 s by default), and marked as secret so clipboard managers such as Klipper don't keep them in their history.
-- **Auto-Type** only types into a window or page that matches the entry: the real page URL when it can be read, never just a look-alike title. Where the app reports its fields, the password only goes into a password box.
+- **Auto-Type** only types into a window or page that matches the entry: the real page URL when it can be read, never just a look-alike title. "Same site" is decided with the bundled Public Suffix List, so different tenants of a shared host (`alice.github.io` and `evil.github.io`) never match; an optional strict mode requires the entry's exact host or a parent of it. Where the app reports its fields, the password only goes into a password box.
 - **Locking:** the workspace locks on demand, when idle, when the screen locks, or when minimized (configurable).
 - **Saving** writes a new file and swaps it in atomically, so a crash can't leave a half-written database. New databases are readable only by you (`0600`).
 
