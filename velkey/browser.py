@@ -120,35 +120,53 @@ def _chromium_tabs(data):
     return out
 
 
-def _lz4_block(src):
+class SessionFileError(ValueError):
+    """A browser session file is damaged or not what it claims to be."""
+
+
+MAX_SESSION_BYTES = 64 * 1024 * 1024  # a real recovery.jsonlz4 is a few MB at most
+
+
+def _lz4_block(src, max_out=MAX_SESSION_BYTES):
+    """Decode one raw LZ4 block. Raises SessionFileError on malformed or
+    oversized input (never IndexError, never unbounded memory)."""
     dst = bytearray()
     i, n = 0, len(src)
+
+    def length(base):
+        nonlocal i
+        if base != 15:
+            return base
+        while True:
+            if i >= n:
+                raise SessionFileError("truncated LZ4 length")
+            b = src[i]
+            i += 1
+            base += b
+            if base > max_out:
+                raise SessionFileError("LZ4 length too large")
+            if b != 255:
+                return base
+
     while i < n:
         tok = src[i]
         i += 1
-        lit = tok >> 4
-        if lit == 15:
-            while True:
-                b = src[i]
-                i += 1
-                lit += b
-                if b != 255:
-                    break
+        lit = length(tok >> 4)
+        if i + lit > n or len(dst) + lit > max_out:
+            raise SessionFileError("LZ4 literal runs past the end")
         dst += src[i:i + lit]
         i += lit
         if i >= n:
             break
+        if i + 2 > n:
+            raise SessionFileError("truncated LZ4 match offset")
         off = src[i] | (src[i + 1] << 8)
         i += 2
-        ml = tok & 15
-        if ml == 15:
-            while True:
-                b = src[i]
-                i += 1
-                ml += b
-                if b != 255:
-                    break
-        ml += 4
+        ml = length(tok & 15) + 4
+        if off == 0 or off > len(dst):
+            raise SessionFileError("LZ4 match offset outside the output")
+        if len(dst) + ml > max_out:
+            raise SessionFileError("LZ4 output too large")
         start = len(dst) - off
         if off >= ml:
             dst += dst[start:start + ml]
@@ -158,21 +176,41 @@ def _lz4_block(src):
     return bytes(dst)
 
 
+def _int(v, default):
+    try:
+        return int(v)
+    except (TypeError, ValueError, OverflowError):
+        return default
+
+
 def _firefox_tabs(data):
-    if data[:8] != b"mozLz40\0":
+    """(title, url, active) per tab from recovery.jsonlz4; [] if damaged."""
+    if data[:8] != b"mozLz40\0" or len(data) < 12:
         return []
-    js = json.loads(_lz4_block(data[12:]))
+    want = struct.unpack_from("<I", data, 8)[0]
+    try:
+        js = json.loads(_lz4_block(data[12:], min(MAX_SESSION_BYTES, max(want, 0))))
+    except (SessionFileError, ValueError, RecursionError):
+        return []
     out = []
-    for w in js.get("windows", []):
-        sel = int(w.get("selected") or 0) - 1
-        for n, t in enumerate(w.get("tabs", [])):
-            entries = t.get("entries") or []
-            idx = int(t.get("index") or len(entries)) - 1
-            if 0 <= idx < len(entries):
+    windows = js.get("windows") if isinstance(js, dict) else None
+    for w in windows if isinstance(windows, list) else []:
+        if not isinstance(w, dict):
+            continue
+        sel = _int(w.get("selected"), 0) - 1
+        tabs = w.get("tabs")
+        for n, t in enumerate(tabs if isinstance(tabs, list) else []):
+            if not isinstance(t, dict):
+                continue
+            entries = t.get("entries")
+            if not isinstance(entries, list):
+                continue
+            idx = _int(t.get("index") or len(entries), 0) - 1
+            if 0 <= idx < len(entries) and isinstance(entries[idx], dict):
                 e = entries[idx]
-                url = e.get("url", "")
-                if url.startswith(("http://", "https://")):
-                    out.append((e.get("title") or "", url, n == sel))
+                url, title = e.get("url"), e.get("title")
+                if isinstance(url, str) and url.startswith(("http://", "https://")):
+                    out.append((title if isinstance(title, str) else "", url, n == sel))
     return out
 
 

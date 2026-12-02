@@ -17,11 +17,14 @@ The version is set in one place, [`velkey/__init__.py`](velkey/__init__.py). To 
 - KeePass 2.x (KDBX 3.1) files: Velkey now checks the header checksum stored inside the database and refuses a file whose header was changed, as KeePass does.
 - Damaged files with truncated or oversized length fields now give a clear "file is damaged" message instead of an internal error.
 - Integrity checks of the database file now compare checksums in constant time.
+- Damaged Firefox session files can no longer make Velkey's page-URL lookup use unlimited memory; damaged Chrome and Firefox session files are simply ignored.
 
 - The settings file (`~/.config/velkey/config.json`, which lists your database and key-file paths) is now readable only by you, and an existing `~/.config/velkey` folder that others could read is tightened to owner-only.
 - Saving a database now also flushes the folder entry to disk, so a power cut right after saving cannot bring back the old file.
 
 ### Added
+- Fuzz tests for the file parsers (KeePass headers, browser session files), run on every change.
+- [`docs/gtk4-migration.md`](docs/gtk4-migration.md): what a future move to GTK 4 involves.
 - **Merge.** When a sync tool or another KeePass app changed the database file while Velkey had it open, saving now offers **Merge and Save** (the default), **Overwrite** or **Cancel**. Merging works like KeePassXC: entries and groups are matched by their ID, the newer change wins and the other version is kept in the entry's history, moves and deletions carry over, and attachments and custom icons come along. New *File → Merge From Database…* merges any other copy of the database.
 - **Password health report** (*Tools → Password Health Report…*): a sortable list of entries with no password, a weak, reused or old password, or an expired / soon-expiring date. Checked offline and never saved. *Exclude from Report* uses KeePassXC's flag, so both apps agree. New *Find → Old Passwords*.
 - **YubiKey unlock (experimental).** A database can require a YubiKey (HMAC-SHA1 challenge-response, compatible with KeePassXC) in addition to its password or key file: choose the slot on the unlock screen, when creating a database or in *File → Change Master Key…*. Needs Yubico's `ykchalresp` or `ykman`; the option is hidden without them. Not yet verified with a real YubiKey.

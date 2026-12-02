@@ -241,6 +241,36 @@ def read_variant_dict(data):
     return out
 
 
+def parse_inner_header(plain):
+    """KDBX 4 inner header -> (stream id, stream key, binaries, xml bytes).
+    Raises KdbxError on anything malformed."""
+    ir = io.BytesIO(plain)
+    stream_id, stream_key, binaries = STREAM_CHACHA20, b"", []
+    while True:
+        t = ir.read(1)
+        lb = ir.read(4)
+        if len(t) != 1 or len(lb) != 4:
+            raise KdbxError("Truncated inner header")
+        t = t[0]
+        ln = struct.unpack("<i", lb)[0]
+        if ln < 0 or ln > len(plain) - ir.tell():
+            raise KdbxError("Truncated inner header")
+        val = ir.read(ln)
+        if t == 0:
+            break
+        if t == 1:
+            if len(val) != 4:
+                raise KdbxError("Malformed inner stream id")
+            stream_id = struct.unpack("<I", val)[0]
+        elif t == 2:
+            stream_key = val
+        elif t == 3:
+            if not val:
+                raise KdbxError("Malformed attachment in inner header")
+            binaries.append([val[1:], bool(val[0] & 1)])
+    return stream_id, stream_key, binaries, ir.read()
+
+
 def write_variant_dict(d):
     w = io.BytesIO()
     w.write(struct.pack("<H", 0x0100))
@@ -475,30 +505,7 @@ class Database:
             plain = self._decrypt(key, iv, payload)
             if self.compression == 1:
                 plain = gzip.decompress(plain)
-            ir = io.BytesIO(plain)
-            stream_id, stream_key = STREAM_CHACHA20, b""
-            self.binaries = []
-            while True:
-                t = ir.read(1)
-                lb = ir.read(4)
-                if len(t) != 1 or len(lb) != 4:
-                    raise KdbxError("Truncated inner header")
-                t = t[0]
-                ln = struct.unpack("<i", lb)[0]
-                if ln < 0 or ln > len(plain) - ir.tell():
-                    raise KdbxError("Truncated inner header")
-                val = ir.read(ln)
-                if t == 0:
-                    break
-                if t == 1:
-                    stream_id = struct.unpack("<I", val)[0]
-                elif t == 2:
-                    stream_key = val
-                elif t == 3:
-                    if not val:
-                        raise KdbxError("Malformed attachment in inner header")
-                    self.binaries.append([val[1:], bool(val[0] & 1)])
-            xml = ir.read()
+            stream_id, stream_key, self.binaries, xml = parse_inner_header(plain)
         else:
             try:
                 plain = self._decrypt(key, iv, r.read())

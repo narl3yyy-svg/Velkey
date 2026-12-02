@@ -24,6 +24,8 @@ jobs:
         run: python3 -m compileall -q velkey tests tools
       - name: Run tests
         run: python3 -W error::ResourceWarning -m unittest discover -s tests -t . -v
+      - name: Fuzz parsers (longer pass)
+        run: VELKEY_FUZZ_SECONDS=20 python3 -W error::ResourceWarning -m unittest tests.test_fuzz -v
 
   privacy:
     name: No personal data
