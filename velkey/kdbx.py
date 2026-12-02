@@ -18,7 +18,7 @@ import uuid as _uuid
 import xml.etree.ElementTree as ET
 import zlib
 
-from . import crypto
+from . import crypto, fsutil
 
 SIG1 = 0x9AA2D903
 SIG2 = 0xB54BFB67
@@ -627,6 +627,7 @@ class Database:
         except OSError:
             os.chmod(tmp, 0o600)
         os.replace(tmp, path)
+        fsutil.fsync_dir(path)  # make the rename itself survive a power loss
         self.path = path
         self.file_mtime = os.path.getmtime(path)
         self.file_hash = hashlib.sha256(data).hexdigest()

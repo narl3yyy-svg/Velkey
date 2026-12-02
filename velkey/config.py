@@ -1,6 +1,8 @@
 import json
 import os
 
+from . import fsutil
+
 DEFAULTS = {
     "recent_files": [],
     "last_file": "",
@@ -83,12 +85,10 @@ class Config:
         self.save()
 
     def save(self):
+        """Holds database and key-file paths: keep the folder and file private."""
         try:
-            os.makedirs(self.dir, mode=0o700, exist_ok=True)
-            tmp = self.path + ".tmp"
-            with open(tmp, "w") as f:
-                json.dump(self.data, f, indent=2)
-            os.replace(tmp, self.path)
+            fsutil.private_dir(self.dir)
+            fsutil.write_private(self.path, json.dumps(self.data, indent=2).encode("utf-8"))
         except OSError:
             pass
 

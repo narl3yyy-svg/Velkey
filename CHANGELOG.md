@@ -15,6 +15,9 @@ The version is set in one place, [`velkey/__init__.py`](velkey/__init__.py). To 
 - Damaged files with truncated or oversized length fields now give a clear "file is damaged" message instead of an internal error.
 - Integrity checks of the database file now compare checksums in constant time.
 
+- The settings file (`~/.config/velkey/config.json`, which lists your database and key-file paths) is now readable only by you, and an existing `~/.config/velkey` folder that others could read is tightened to owner-only.
+- Saving a database now also flushes the folder entry to disk, so a power cut right after saving cannot bring back the old file.
+
 ### Added
 - *Tools → Options → Auto-Type → Strict address match* (off by default): only type into a page on the entry's exact host or below it.
 
