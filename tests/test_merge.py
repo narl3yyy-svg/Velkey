@@ -270,7 +270,7 @@ class TestGroupsAndMoves(MergeCase):
 try:
     from tests.helpers import HAVE_GI
     if HAVE_GI:
-        from velkey import window as _window
+        from velkey import dialogs as _dialogs, window as _window
 except Exception:  # noqa
     HAVE_GI = False
 
@@ -329,8 +329,8 @@ class TestSaveOverChangedFile(MergeCase):
     def run_save(self, choice):
         from unittest import mock
         w = _stub_window(self.mine)
-        with mock.patch.object(_window.dialogs, "ask_changed_on_disk", return_value=choice), \
-                mock.patch.object(_window.dialogs, "error") as err:
+        with mock.patch.object(_dialogs, "ask_changed_on_disk", return_value=choice), \
+                mock.patch.object(_dialogs, "error") as err:
             ok = w.save()
         return ok, w, err
 

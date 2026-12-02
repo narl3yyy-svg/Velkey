@@ -1,7 +1,7 @@
 # Design note: password health report
 
 Code: [`velkey/health.py`](../../velkey/health.py) (pure, no GTK) and `HealthDialog` in
-[`velkey/dialogs.py`](../../velkey/dialogs.py). Tests: [`tests/test_health.py`](../../tests/test_health.py).
+[`velkey/dialogs/healthreport.py`](../../velkey/dialogs/healthreport.py). Tests: [`tests/test_health.py`](../../tests/test_health.py).
 
 - **Offline, never stored.** Findings exist only while the dialog is open. Reuse is detected by
   grouping salted SHA-256 hashes (fresh salt per run), so the report never keeps password copies.

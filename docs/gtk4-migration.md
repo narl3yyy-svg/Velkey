@@ -39,7 +39,7 @@ The integrations people usually expect to break are already independent of GTK:
 5. **Events and widgets.** `key-press-event` handlers (5) become `Gtk.EventControllerKey`;
    `pack_start` / `pack_end` (147) become `append`; `set_border_width` (9) becomes margins;
    `Gtk.Clipboard` (4) becomes async `Gdk.Clipboard`; `FileChooserDialog` (14) becomes
-   `Gtk.FileDialog` (GTK 4.10+). `Gdk.Keymap` (used in `autotype.py` to map characters to keys)
+   `Gtk.FileDialog` (GTK 4.10+). `Gdk.Keymap` (used in `autotype/portal.py` and `autotype/hotkey.py` to map characters to keys)
    is gone; GTK 4 has `Gdk.Display.map_keyval`, which covers it.
 6. **Platform availability.** Velkey promises Python 3.8+ on what distributions ship.
    `Gtk.FileDialog` needs GTK 4.10; libadwaita's `AdwAlertDialog` needs 1.5. Debian 12, Ubuntu
@@ -57,8 +57,8 @@ separately, possibly as an optional style on GNOME only.
 
 ## Suggested order (when the time comes)
 
-1. Finish the Priority 4 split of `window.py` / `dialogs.py` / `autotype.py` first, so each part can
-   be ported and reviewed on its own.
+1. ~~Split `window.py` / `dialogs.py` / `autotype.py`~~ (done: `velkey/window/`, `velkey/dialogs/`,
+   `velkey/autotype/`), so each part can be ported and reviewed on its own.
 2. Replace every `dialog.run()` with an async helper (`ask(parent, …, callback)`), **still on GTK 3**,
    one flow at a time, with tests for the decisions (save / merge / overwrite / cancel). This removes
    the biggest blocker without changing toolkits.

@@ -22,6 +22,9 @@ The version is set in one place, [`velkey/__init__.py`](velkey/__init__.py). To 
 - The settings file (`~/.config/velkey/config.json`, which lists your database and key-file paths) is now readable only by you, and an existing `~/.config/velkey` folder that others could read is tightened to owner-only.
 - Saving a database now also flushes the folder entry to disk, so a power cut right after saving cannot bring back the old file.
 
+### Internal
+- The three largest source files are split into packages, with no change in behaviour: `velkey/window/` (one part of the main window per module), `velkey/dialogs/` (one dialog per module) and `velkey/autotype/`, whose security-critical matching code now imports and is tested without GTK.
+
 ### Added
 - Fuzz tests for the file parsers (KeePass headers, browser session files), run on every change.
 - [`docs/gtk4-migration.md`](docs/gtk4-migration.md): what a future move to GTK 4 involves.
