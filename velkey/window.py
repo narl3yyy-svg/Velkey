@@ -930,7 +930,7 @@ class MainWindow(Gtk.ApplicationWindow):
             self.unlock_spinner.hide()
             self.unlock_btn_lbl.set_text("Unlock")
 
-    def do_unlock(self):
+    def do_unlock(self, allow_expensive_kdf=False):
         if not self.db_path:
             return
         pw = self.unlock_pw.get_text()
@@ -946,7 +946,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         def work():
             try:
-                db = kdbx.Database.open(path, pw if (pw or not kf) else None, kf)
+                db = kdbx.Database.open(path, pw if (pw or not kf) else None, kf, allow_expensive_kdf)
                 GLib.idle_add(self._unlock_done, db, kf, None, doc)
             except Exception as e:  # noqa
                 GLib.idle_add(self._unlock_done, None, kf, e, doc)
@@ -964,7 +964,13 @@ class MainWindow(Gtk.ApplicationWindow):
                 self._update_tab(doc)
             return False
         if err is not None:
-            if isinstance(err, kdbx.InvalidKey) and via_touch:
+            if isinstance(err, kdbx.KdfTooExpensive):
+                if self._confirm_expensive_kdf(err):
+                    self._unlock_via_touch = via_touch
+                    self.do_unlock(allow_expensive_kdf=True)
+                    return False
+                self.unlock_err.set_text("Not opened: the file asks for an unusually expensive unlock.")
+            elif isinstance(err, kdbx.InvalidKey) and via_touch:
                 self._touchid_disable(self.db_path)
                 self.unlock_pw.set_text("")
                 self.unlock_err.set_text("The password saved for Touch ID no longer opens this database (was the "
@@ -1252,6 +1258,16 @@ class MainWindow(Gtk.ApplicationWindow):
         self.update_title()
         self.set_status("Deletion undone" + ("" if self.db.modified else " (the file already has these items)"), 5)
 
+    def _confirm_expensive_kdf(self, err):
+        """A file whose unauthenticated header asks for huge memory / time:
+        only go on if the user says so."""
+        return dialogs.confirm(
+            self, "This database asks for an unusually expensive unlock",
+            "It wants " + ", ".join(err.reasons) + ". No normal KeePass database needs that; a damaged or "
+            "deliberately crafted file could freeze your computer or run it out of memory. "
+            "Only continue if you made this file yourself with these settings.",
+            ok_label="Unlock Anyway", destructive=True)
+
     def _run_busy(self, text, fn, done):
         """Run fn in a thread while keeping the UI alive (blocking caller)."""
         res = {}
@@ -1478,8 +1494,13 @@ class MainWindow(Gtk.ApplicationWindow):
                 pw, kf = res
                 try:
                     box = {}
-                    self._run_busy("Opening…", lambda: kdbx.Database.open(path, pw if (pw or not kf) else None, kf),
-                                   lambda db: box.setdefault("db", db))
+                    opener = lambda allow=False: kdbx.Database.open(path, pw if (pw or not kf) else None, kf, allow)
+                    try:
+                        self._run_busy("Opening…", opener, lambda db: box.setdefault("db", db))
+                    except kdbx.KdfTooExpensive as e:
+                        if not self._confirm_expensive_kdf(e):
+                            return
+                        self._run_busy("Opening…", lambda: opener(True), lambda db: box.setdefault("db", db))
                     src = box["db"]
                 except kdbx.InvalidKey:
                     err = "Wrong password or key file."

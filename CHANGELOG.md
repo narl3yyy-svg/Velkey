@@ -10,6 +10,11 @@ The version is set in one place, [`velkey/__init__.py`](velkey/__init__.py). To 
 ### Security
 - Auto-Type could type a password saved for one site into another person's site on the same shared host, e.g. an entry for `alice.github.io` into a page on `evil.github.io` (also `vercel.app`, `myshopify.com`, `s3.amazonaws.com` and similar). Velkey now decides what counts as "the same site" with the Public Suffix List, which ships with Velkey (nothing is downloaded). Matching by window title uses the same rules.
 
+- A damaged or deliberately crafted database file could ask for absurd key-derivation settings (many gigabytes of memory, or hours of work) and freeze the computer before the password was even checked. Velkey now asks first ("This database asks for an unusually expensive unlock") when a file wants more than 4 GB of memory, more than 64 parallel lanes or an extremely long unlock, and refuses impossible values outright. Normal databases are not affected.
+- KeePass 2.x (KDBX 3.1) files: Velkey now checks the header checksum stored inside the database and refuses a file whose header was changed, as KeePass does.
+- Damaged files with truncated or oversized length fields now give a clear "file is damaged" message instead of an internal error.
+- Integrity checks of the database file now compare checksums in constant time.
+
 ### Added
 - *Tools → Options → Auto-Type → Strict address match* (off by default): only type into a page on the entry's exact host or below it.
 

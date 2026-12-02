@@ -10,11 +10,13 @@ import copy
 import datetime as _dt
 import gzip
 import hashlib
+import hmac
 import io
 import os
 import struct
 import uuid as _uuid
 import xml.etree.ElementTree as ET
+import zlib
 
 from . import crypto
 
@@ -51,6 +53,67 @@ class KdbxError(Exception):
 
 class InvalidKey(KdbxError):
     pass
+
+
+class KdfTooExpensive(KdbxError):
+    """The file's (unauthenticated) key-derivation settings would use far more
+    memory or time than any normal database. Open it again with
+    allow_expensive_kdf=True once the user agreed."""
+
+    def __init__(self, reasons):
+        self.reasons = list(reasons)
+        super().__init__("This file asks for an unusually expensive unlock: " + "; ".join(self.reasons) + ".")
+
+
+# Anything above these needs the user's OK: KeePass and KeePassXC never pick
+# them by themselves, and a crafted file could otherwise exhaust RAM or keep
+# the CPU busy for hours before the password is even checked.
+ARGON2_MAX_MEMORY = 4 * 1024 ** 3            # bytes
+ARGON2_MAX_PARALLELISM = 64
+ARGON2_MAX_WORK = 256 * 1024 ** 3            # memory (bytes) x iterations, ~minutes of work
+AES_KDF_MAX_ROUNDS = 2 * 10 ** 9              # ~1 minute or more even with AES-NI
+
+_PARSE_ERRORS = (struct.error, KeyError, IndexError, TypeError, ValueError, UnicodeDecodeError, EOFError)
+
+
+def _gib(n):
+    return ("%.1f GB" % (n / 1024 ** 3)).replace(".0 GB", " GB")
+
+
+def check_kdf(kdf):
+    """Reject impossible KDF parameters (KdbxError) and flag ones that would
+    cost an unreasonable amount of memory or time (KdfTooExpensive)."""
+    try:
+        uid = kdf["$UUID"][1]
+    except (KeyError, IndexError, TypeError):
+        raise KdbxError("Key derivation settings are missing (file corrupted)")
+    g = lambda k, d=None: kdf[k][1] if k in kdf else d
+    reasons = []
+    if uid in (KDF_AES, KDF_AES_KDBX3):
+        r, seed = g("R"), g("S")
+        if not isinstance(r, int) or r < 0 or not isinstance(seed, bytes) or len(seed) != 32:
+            raise KdbxError("Invalid AES-KDF settings (file corrupted)")
+        if r > AES_KDF_MAX_ROUNDS:
+            reasons.append("%s AES-KDF rounds (a very long unlock)" % format(r, ","))
+    elif uid in (KDF_ARGON2D, KDF_ARGON2ID):
+        m, i, p, salt, v = g("M"), g("I"), g("P"), g("S"), g("V", 0x13)
+        for name, val in (("memory", m), ("iterations", i), ("parallelism", p)):
+            if not isinstance(val, int) or val <= 0:
+                raise KdbxError("Invalid Argon2 %s setting (file corrupted)" % name)
+        if p > 0xFFFFFF or i > 0xFFFFFFFF or m // 1024 > 0xFFFFFFFF or m < 8 * 1024 * p:
+            raise KdbxError("Invalid Argon2 settings (file corrupted)")
+        if not isinstance(salt, bytes) or not 8 <= len(salt) <= 1024 or v not in (0x10, 0x13):
+            raise KdbxError("Invalid Argon2 settings (file corrupted)")
+        if m > ARGON2_MAX_MEMORY:
+            reasons.append("%s of memory" % _gib(m))
+        if p > ARGON2_MAX_PARALLELISM:
+            reasons.append("%d parallel lanes" % p)
+        if m * i > ARGON2_MAX_WORK and m <= ARGON2_MAX_MEMORY:
+            reasons.append("%d Argon2 passes over %s (a very long unlock)" % (i, _gib(m)))
+    else:
+        raise KdbxError("Unsupported key derivation function")
+    if reasons:
+        raise KdfTooExpensive(reasons)
 
 
 # --------------------------------------------------------------------------
@@ -131,36 +194,50 @@ def _bool(text, default=False):
 VD_UINT32, VD_UINT64, VD_BOOL, VD_INT32, VD_INT64, VD_STRING, VD_BYTES = 0x04, 0x05, 0x08, 0x0C, 0x0D, 0x18, 0x42
 
 
+_VD_SIZES = {VD_UINT32: 4, VD_UINT64: 8, VD_BOOL: 1, VD_INT32: 4, VD_INT64: 8}
+
+
 def read_variant_dict(data):
+    """Parse a KDBX 4 VariantDictionary. Raises KdbxError on anything
+    malformed (truncated, negative or oversized lengths, bad UTF-8)."""
     r = io.BytesIO(data)
-    ver = struct.unpack("<H", r.read(2))[0]
+
+    def take(n):
+        if n < 0 or n > len(data) - r.tell():
+            raise KdbxError("Key derivation settings are truncated (file corrupted)")
+        return r.read(n)
+
+    ver = struct.unpack("<H", take(2))[0]
     if (ver & 0xFF00) > 0x0100:
         raise KdbxError("Unsupported KDF parameter format")
     out = {}
-    while True:
-        t = r.read(1)
-        if not t or t[0] == 0:
-            break
-        t = t[0]
-        klen = struct.unpack("<i", r.read(4))[0]
-        key = r.read(klen).decode("utf-8")
-        vlen = struct.unpack("<i", r.read(4))[0]
-        val = r.read(vlen)
-        if t == VD_UINT32:
-            v = struct.unpack("<I", val)[0]
-        elif t == VD_UINT64:
-            v = struct.unpack("<Q", val)[0]
-        elif t == VD_BOOL:
-            v = val != b"\x00"
-        elif t == VD_INT32:
-            v = struct.unpack("<i", val)[0]
-        elif t == VD_INT64:
-            v = struct.unpack("<q", val)[0]
-        elif t == VD_STRING:
-            v = val.decode("utf-8")
-        else:
-            v = val
-        out[key] = (t, v)
+    try:
+        while True:
+            t = r.read(1)
+            if not t or t[0] == 0:
+                break
+            t = t[0]
+            key = take(struct.unpack("<i", take(4))[0]).decode("utf-8")
+            val = take(struct.unpack("<i", take(4))[0])
+            if t in _VD_SIZES and len(val) != _VD_SIZES[t]:
+                raise KdbxError("Key derivation setting %r has the wrong size (file corrupted)" % key)
+            if t == VD_UINT32:
+                v = struct.unpack("<I", val)[0]
+            elif t == VD_UINT64:
+                v = struct.unpack("<Q", val)[0]
+            elif t == VD_BOOL:
+                v = val != b"\x00"
+            elif t == VD_INT32:
+                v = struct.unpack("<i", val)[0]
+            elif t == VD_INT64:
+                v = struct.unpack("<q", val)[0]
+            elif t == VD_STRING:
+                v = val.decode("utf-8")
+            else:
+                v = val
+            out[key] = (t, v)
+    except UnicodeDecodeError:
+        raise KdbxError("Key derivation settings are malformed (file corrupted)")
     return out
 
 
@@ -262,8 +339,12 @@ class Database:
 
     # ---------------------------------------------------------------- open
     @classmethod
-    def open(cls, path, password=None, keyfile=None):
+    def open(cls, path, password=None, keyfile=None, allow_expensive_kdf=False):
+        """Raises KdfTooExpensive (before any key derivation) when the file
+        asks for an unreasonable amount of memory or time, unless
+        allow_expensive_kdf is True."""
         db = cls()
+        db.allow_expensive_kdf = allow_expensive_kdf
         db.path = path
         with open(path, "rb") as f:
             data = f.read()
@@ -274,6 +355,14 @@ class Database:
         return db
 
     def _load(self, data):
+        try:
+            self._load_unchecked(data)
+        except KdbxError:
+            raise
+        except _PARSE_ERRORS + (gzip.BadGzipFile, zlib.error, OverflowError):
+            raise KdbxError("The file is damaged or not a valid KeePass database")
+
+    def _load_unchecked(self, data):
         r = io.BytesIO(data)
         try:
             s1, s2, minor, major = struct.unpack("<IIHH", r.read(12))
@@ -296,6 +385,8 @@ class Database:
                 raise KdbxError("Truncated header")
             fid = hdr[0]
             ln = struct.unpack("<I" if fsize == 4 else "<H", hdr[1:])[0]
+            if ln > len(data) - r.tell():
+                raise KdbxError("Truncated header")
             val = r.read(ln)
             if fid == 0:
                 break
@@ -305,6 +396,8 @@ class Database:
 
         self.cipher = fields.get(2, CIPHER_AES)
         self.compression = struct.unpack("<I", fields.get(3, b"\x01\x00\x00\x00"))[0]
+        if 4 not in fields or 7 not in fields or len(fields[4]) != 32:
+            raise KdbxError("Header is incomplete (file corrupted)")
         master_seed = fields[4]
         iv = fields[7]
         if major >= 4:
@@ -315,17 +408,22 @@ class Database:
             self.kdf = {"$UUID": (VD_BYTES, KDF_AES), "S": (VD_BYTES, fields[5]),
                         "R": (VD_UINT64, struct.unpack("<Q", fields[6])[0])}
 
+        try:
+            check_kdf(self.kdf)
+        except KdfTooExpensive:
+            if not getattr(self, "allow_expensive_kdf", False):
+                raise
         transformed = self._derive(self._composite)
         key = crypto.sha256(master_seed + transformed)
 
         if major >= 4:
             sha = r.read(32)
             mac = r.read(32)
-            if crypto.sha256(header) != sha:
+            if not hmac.compare_digest(crypto.sha256(header), sha):
                 raise KdbxError("Header checksum mismatch (file corrupted)")
             hmac_base = crypto.sha512(master_seed + transformed + b"\x01")
             hkey = crypto.sha512(struct.pack("<Q", 0xFFFFFFFFFFFFFFFF) + hmac_base)
-            if crypto.hmac_sha256(hkey, header) != mac:
+            if not hmac.compare_digest(crypto.hmac_sha256(hkey, header), mac):
                 raise InvalidKey("The master key is wrong or the file is corrupted")
             payload = self._read_hmac_blocks(r, hmac_base)
             plain = self._decrypt(key, iv, payload)
@@ -335,8 +433,14 @@ class Database:
             stream_id, stream_key = STREAM_CHACHA20, b""
             self.binaries = []
             while True:
-                t = ir.read(1)[0]
-                ln = struct.unpack("<i", ir.read(4))[0]
+                t = ir.read(1)
+                lb = ir.read(4)
+                if len(t) != 1 or len(lb) != 4:
+                    raise KdbxError("Truncated inner header")
+                t = t[0]
+                ln = struct.unpack("<i", lb)[0]
+                if ln < 0 or ln > len(plain) - ir.tell():
+                    raise KdbxError("Truncated inner header")
                 val = ir.read(ln)
                 if t == 0:
                     break
@@ -345,6 +449,8 @@ class Database:
                 elif t == 2:
                     stream_key = val
                 elif t == 3:
+                    if not val:
+                        raise KdbxError("Malformed attachment in inner header")
                     self.binaries.append([val[1:], bool(val[0] & 1)])
             xml = ir.read()
         else:
@@ -352,7 +458,7 @@ class Database:
                 plain = self._decrypt(key, iv, r.read())
             except crypto.CryptoError:
                 raise InvalidKey("The master key is wrong or the file is corrupted")
-            if plain[:32] != fields.get(9):
+            if not hmac.compare_digest(plain[:32], fields.get(9) or b""):
                 raise InvalidKey("The master key is wrong or the file is corrupted")
             xml = self._read_hashed_blocks(io.BytesIO(plain[32:]))
             if self.compression == 1:
@@ -372,7 +478,24 @@ class Database:
             if el.get("Protected", "").lower() == "true" and el.text:
                 raw = base64.b64decode(el.text)
                 el.text = stream.process(raw).decode("utf-8", "replace")
+        if major < 4:
+            self._check_header_hash(header)
         self._normalize(major)
+
+    def _check_header_hash(self, header):
+        """KDBX 3.1 keeps a SHA-256 of the outer header in Meta/HeaderHash.
+        The header itself is not authenticated in 3.1, so like KeePass we
+        refuse a file whose header no longer matches it."""
+        meta = self.root.find("Meta")
+        hh = meta.find("HeaderHash") if meta is not None else None
+        if hh is None or not (hh.text or "").strip():
+            return
+        try:
+            want = base64.b64decode(hh.text.strip(), validate=True)
+        except ValueError:
+            raise KdbxError("The header checksum stored in the database is invalid (file corrupted)")
+        if not hmac.compare_digest(crypto.sha256(header), want):
+            raise KdbxError("Header checksum mismatch: the file header was modified (file corrupted or tampered with)")
 
     def _derive(self, composite):
         uid = self.kdf["$UUID"][1]
@@ -422,9 +545,11 @@ class Database:
             if len(mac) < 32 or len(szb) < 4:
                 raise KdbxError("Truncated data block")
             size = struct.unpack("<i", szb)[0]
-            data = r.read(size)
+            data = r.read(size) if size >= 0 else b""
+            if size < 0 or len(data) != size:
+                raise KdbxError("Truncated data block")
             bk = crypto.sha512(struct.pack("<Q", idx) + hmac_base)
-            if crypto.hmac_sha256(bk, struct.pack("<Q", idx) + szb + data) != mac:
+            if not hmac.compare_digest(crypto.hmac_sha256(bk, struct.pack("<Q", idx) + szb + data), mac):
                 raise KdbxError("Data block %d failed integrity check (file corrupted)" % idx)
             if size == 0:
                 break
@@ -443,7 +568,9 @@ class Database:
             if size == 0:
                 break
             data = r.read(size)
-            if crypto.sha256(data) != h:
+            if len(data) != size:
+                raise KdbxError("Truncated data block")
+            if not hmac.compare_digest(crypto.sha256(data), h):
                 raise KdbxError("Data block failed integrity check (file corrupted)")
             out.write(data)
         return out.getvalue()
