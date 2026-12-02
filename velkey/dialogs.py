@@ -61,6 +61,27 @@ def ask_save(parent, text, secondary="Your changes will be lost if you don't sav
     return {1: "discard", Gtk.ResponseType.OK: "save"}.get(r, "cancel")
 
 
+def ask_changed_on_disk(parent, name):
+    """Saving over a file another program changed. Returns 'merge',
+    'overwrite' or 'cancel'."""
+    d = Gtk.MessageDialog(transient_for=parent, modal=True, message_type=Gtk.MessageType.QUESTION,
+                          buttons=Gtk.ButtonsType.NONE,
+                          text="“%s” was changed by another program" % name)
+    d.format_secondary_text(
+        "A sync tool or another KeePass app saved this file since Velkey opened it.\n\n"
+        "Merge and Save keeps both: changes made elsewhere are combined with yours, and when the same "
+        "entry was changed on both sides the newer version wins and the other is kept in its history.\n\n"
+        "Overwrite replaces the file with your version and loses the changes made elsewhere.")
+    d.add_button("Overwrite", 1).get_style_context().add_class("destructive-action")
+    d.add_button("Cancel", Gtk.ResponseType.CANCEL)
+    b = d.add_button("Merge and Save", Gtk.ResponseType.OK)
+    b.get_style_context().add_class("suggested-action")
+    d.set_default_response(Gtk.ResponseType.OK)
+    r = d.run()
+    d.destroy()
+    return {1: "overwrite", Gtk.ResponseType.OK: "merge"}.get(r, "cancel")
+
+
 def password_entry(text="", placeholder="", visible=False):
     e = Gtk.Entry()
     e.set_text(text or "")

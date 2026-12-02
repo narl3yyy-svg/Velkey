@@ -354,6 +354,21 @@ class Database:
         db._load(data)
         return db
 
+    @classmethod
+    def open_like(cls, db, path=None, allow_expensive_kdf=False):
+        """Open `path` (default: db's own file) with the master key `db` was
+        unlocked with, e.g. to merge in what another program saved there."""
+        new = cls()
+        new.path = path or db.path
+        with open(new.path, "rb") as f:
+            data = f.read()
+        new.file_mtime = os.path.getmtime(new.path)
+        new.file_hash = hashlib.sha256(data).hexdigest()
+        new._composite = db._composite
+        new.allow_expensive_kdf = allow_expensive_kdf
+        new._load(data)
+        return new
+
     def _load(self, data):
         try:
             self._load_unchecked(data)

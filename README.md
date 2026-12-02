@@ -49,7 +49,7 @@ GTK 3 with a clean dark theme and an adjustable accent color
 Pure Python on what your desktop already ships (GTK 3, OpenSSL). No Electron, no daemons
 
 🛡 **Safe saves**<br>
-Atomic writes, a `.bak` of the previous version, and a warning if a sync tool changed the file
+Atomic writes, a `.bak` of the previous version, and changes made elsewhere (a sync tool, another KeePass app) merged in instead of lost
 
 </td>
 </tr>
@@ -160,6 +160,16 @@ Shortcuts work with ⌘ as well as Ctrl. Velkey uses GTK, so it looks the same a
 Deleting by accident never reaches the file on its own: automatic saves after adding or editing write everything **except** pending deletions. You can change this in *Tools → Options → Files*.
 
 After you copy something, Velkey **steps back**: the window you were using (e.g. your browser) comes to the front, so you can paste right away. On KDE it picks the window on the same monitor; turn it off in *Tools → Options → Security*.
+
+### Changed by another program? Merge
+
+If a sync tool (Syncthing, Nextcloud, Dropbox…) or another KeePass app saved the file while Velkey had it open, <kbd>Ctrl</kbd>+<kbd>S</kbd> asks what to do:
+
+- **Merge and Save** (the default) combines both versions, the way KeePassXC does: new entries and groups from both sides are kept; when the same entry was changed on both sides, the **newer** change wins and the other one goes into the entry's **history**; moves and deletions are carried over unless the item was changed again afterwards. Your master key and database settings stay as they are.
+- **Overwrite** replaces the file with your version. Changes made elsewhere are lost.
+- **Cancel** saves nothing.
+
+Automatic saves never overwrite such a file: Velkey tells you and waits for <kbd>Ctrl</kbd>+<kbd>S</kbd>. To merge any other copy of a database (e.g. a "conflicted copy" from Dropbox), use **File → Merge From Database…**; the result is saved with the next save.
 
 Anything you copy is **wiped from the clipboard after 12 seconds** (change it in *Tools → Options*). Velkey remembers the databases you had open and the group and entry you were on in each, but never your passwords.
 
@@ -398,7 +408,7 @@ Yes, optionally. Those browsers only report their fields when started with `--fo
 
 <br>
 
-Yes. Velkey keeps everything in the standard format, including TOTP, history and attachments. If the file changes on disk while Velkey has it open (e.g. from Syncthing or Nextcloud), Velkey warns you before saving.
+Yes. Velkey keeps everything in the standard format, including TOTP, history and attachments. If the file changes on disk while Velkey has it open (e.g. from Syncthing or Nextcloud), saving offers to **merge** both versions (see *Changed by another program* above).
 
 </details>
 

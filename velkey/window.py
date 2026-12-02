@@ -13,7 +13,7 @@ import time
 
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango
 
-from . import autotype, browser, dialogs, kdbx, otp, theme, touchid
+from . import autotype, browser, dialogs, kdbx, merge, otp, theme, touchid
 
 APP_NAME = "Velkey"
 MASK = "••••••••"
@@ -322,6 +322,7 @@ class MainWindow(Gtk.ApplicationWindow):
             ("Save _As…", self.save_as, "<Control><Shift>s", "db"),
             None,
             ("_Import Entries from KeePass File…", self.import_entries, None, "db"),
+            ("_Merge From Database…", self.merge_from_database, None, "db"),
             ("Export Selected _Entries…", self.export_entries, None, "entry"),
             ("_Export to CSV…", self.export_csv, None, "db"),
             None,
@@ -1202,19 +1203,22 @@ class MainWindow(Gtk.ApplicationWindow):
             return False
         if not db.path:
             return self.save_as()
+        merged = None
         try:
             if db.changed_on_disk():
                 if quiet:
                     msg = ("Not saved automatically: “%s” was changed by another program since Velkey opened it. "
-                           "Press Ctrl+S to choose what to do." % os.path.basename(db.path))
+                           "Press Ctrl+S to merge the changes or choose what to do." % os.path.basename(db.path))
                     self.set_status(msg, 15)
                     self.app.notify("Velkey", msg)
                     return False
-                if not dialogs.confirm(
-                        self, "The database file was changed by another program",
-                        "It may have been modified by a sync tool or another KeePass instance. "
-                        "Overwrite it with your version?", "Overwrite", destructive=True):
+                choice = dialogs.ask_changed_on_disk(self, os.path.basename(db.path))
+                if choice == "cancel":
                     return False
+                if choice == "merge":
+                    merged = self._merge_from_disk(db)
+                    if merged is None:
+                        return False
             if self.config.get("backup_on_save") and db.path not in self._backed_up and os.path.exists(db.path):
                 shutil.copy2(db.path, db.path + ".bak")
                 self._backed_up.add(db.path)
@@ -1235,9 +1239,80 @@ class MainWindow(Gtk.ApplicationWindow):
         self.update_title()
         if self.doc.pending:
             self.set_status("Saved, except the deletion (Ctrl+S saves it, Ctrl+Z undoes it)", 6)
+        elif merged is not None:
+            self.set_status("Merged with the changes on disk (%s) and saved" % merged.summary(), 8)
         else:
             self.set_status("Saved", 3)
         return True
+
+    def _open_other(self, opener):
+        """Run opener(allow_expensive_kdf) busily; asks before an unusually
+        expensive unlock. Returns the Database, or None if declined."""
+        box = {}
+        try:
+            self._run_busy("Opening…", lambda: opener(False), lambda d: box.setdefault("db", d))
+        except kdbx.KdfTooExpensive as e:
+            if not self._confirm_expensive_kdf(e):
+                return None
+            self._run_busy("Opening…", lambda: opener(True), lambda d: box.setdefault("db", d))
+        finally:
+            self._default_status()
+        return box.get("db")
+
+    def _merge_from_disk(self, db):
+        """Merge what another program saved into `db`. Returns the report, or
+        None (after telling the user why) if the file could not be read."""
+        try:
+            other = self._open_other(lambda allow: kdbx.Database.open_like(db, None, allow))
+        except kdbx.InvalidKey:
+            dialogs.error(self, "Could not merge",
+                          "The file on disk now opens with a different master password or key file. "
+                          "Use File → Merge From Database… and enter its key, or save with Overwrite.")
+            return None
+        except Exception as e:
+            dialogs.error(self, "Could not merge", str(e))
+            return None
+        if other is None:
+            return None
+        report = merge.merge(db, other)
+        self.refresh_all()
+        return report
+
+    def merge_from_database(self):
+        if self.db is None:
+            return
+        fc = Gtk.FileChooserDialog(title="Merge From Database", transient_for=self, action=Gtk.FileChooserAction.OPEN)
+        fc.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Merge", Gtk.ResponseType.OK)
+        flt = Gtk.FileFilter()
+        flt.set_name("KeePass databases (*.kdbx)")
+        flt.add_pattern("*.kdbx")
+        fc.add_filter(flt)
+        r = fc.run()
+        path = fc.get_filename()
+        fc.destroy()
+        if r != Gtk.ResponseType.OK or not path:
+            return
+        src, err = None, ""
+        while src is None:
+            res = dialogs.ask_key(self, path, err)
+            if res is None:
+                return
+            pw, kf = res
+            try:
+                src = self._open_other(lambda allow: kdbx.Database.open(path, pw if (pw or not kf) else None, kf, allow))
+                if src is None:
+                    return
+            except kdbx.InvalidKey:
+                err = "Wrong password or key file."
+            except Exception as e:
+                dialogs.error(self, "Could not open the file", str(e))
+                return
+        report = merge.merge(self.db, src)
+        if report.changed or self.db.modified:
+            self.changed()
+        dialogs.message(self, "Merged “%s”" % os.path.basename(path),
+                        report.summary()[:1].upper() + report.summary()[1:] + ". "
+                        + ("Save to write the result." if not self.config.get("auto_save") else ""))
 
     def _autosave_entry(self):
         """After Add / Edit → OK."""
