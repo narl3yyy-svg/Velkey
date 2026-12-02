@@ -55,7 +55,7 @@ Atomic writes, a `.bak` of the previous version, and changes made elsewhere (a s
 </tr>
 </table>
 
-Also included: entry history, attachments, custom fields and icons, recycle bin, tags, expiry dates, password generator, drag & drop, smart filters, tray icon, auto-lock and clipboard auto-clear.
+Also included: entry history, attachments, custom fields and icons, recycle bin, tags, expiry dates, password generator, a password health report, drag & drop, smart filters, tray icon, auto-lock and clipboard auto-clear.
 
 ---
 
@@ -194,6 +194,24 @@ Open another database (<kbd>Ctrl</kbd>+<kbd>O</kbd>) and it gets **its own tab**
 If the other database **already has** some of the entries (same title, user name, password and URL, or the same entry with an older or newer password), Velkey lists them and lets you **skip the duplicates**, import anyway, or cancel.
 
 Copies keep everything: password, 2FA code, attachments, icon, Auto-Type rules and history. The original stays where it was. To move it instead, delete the original after copying. The exported file is a normal KeePass database, so KeePass and KeePassXC can open it too.
+
+---
+
+## 🩺 Password health report
+
+*Tools → Password Health Report…* lists the passwords worth fixing:
+
+| Problem | Meaning |
+|---|---|
+| **No password** | The entry has an empty password |
+| **Expired** / **Expires soon** | Its expiry date has passed, or is within 7 days |
+| **Reused** | Another entry has exactly the same password |
+| **Weak** | Rough strength below 64 bits: short, a common word like `Password1!`, or a pattern like `abc123` / `qwerty` |
+| **Old** | The password hasn't changed in 12 months (change it at the top of the report; 0 turns it off). Velkey looks at the entry's history, so editing only the notes doesn't count as a change |
+
+Click a column to sort, double-click a row to jump to the entry. **Exclude from Report** hides an entry you know about (the same flag as KeePassXC's *Exclude from database reports*, so both apps respect it).
+
+Everything is checked on your computer and the report is **never saved**. To find reused passwords Velkey compares fingerprints of them in memory, never copies of the passwords. *Find → Weak Passwords* and *Find → Old Passwords* show the same entries in the main list.
 
 ---
 

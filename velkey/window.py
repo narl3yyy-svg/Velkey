@@ -13,7 +13,7 @@ import time
 
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango
 
-from . import autotype, browser, dialogs, hwkey, kdbx, merge, otp, theme, touchid
+from . import autotype, browser, dialogs, health, hwkey, kdbx, merge, otp, theme, touchid
 
 APP_NAME = "Velkey"
 MASK = "••••••••"
@@ -374,6 +374,7 @@ class MainWindow(Gtk.ApplicationWindow):
             ("Entries with _OTP", lambda: self.special("otp"), None, "db"),
             ("_Duplicate Passwords", lambda: self.special("dupes"), None, "db"),
             ("_Weak Passwords", lambda: self.special("weak"), None, "db"),
+            ("_Old Passwords", lambda: self.special("old"), None, "db"),
             ("Recently _Modified", lambda: self.special("recent"), None, "db"),
         ])
         self._menu(bar, "_View", [
@@ -393,6 +394,7 @@ class MainWindow(Gtk.ApplicationWindow):
         ])
         self._menu(bar, "_Tools", [
             ("_Password Generator…", self.password_generator, "<Control>g"),
+            ("Password _Health Report…", self.health_report, None, "db"),
             None,
             ("_Options…", self.options, None),
         ])
@@ -2029,17 +2031,38 @@ class MainWindow(Gtk.ApplicationWindow):
                     seen.setdefault(e.password, []).append(e)
             return [e for lst in seen.values() if len(lst) > 1 for e in lst]
         if name == "weak":
-            return [e for e in allent if e.password and dialogs.quality_bits(e.password) < 64]
+            return [e for e in allent if e.password and health.estimate_bits(e.password) < health.WEAK_BITS]
+        if name == "old":
+            months = self.config.get("health_max_age_months", health.DEFAULT_MAX_AGE_MONTHS) or \
+                health.DEFAULT_MAX_AGE_MONTHS
+            return [f.entry for f in health.check(db, months) if f.kind == health.OLD]
         if name == "recent":
             return sorted(allent, key=lambda e: e.modified or now, reverse=True)[:50]
         return allent
+
+    def health_report(self):
+        if self.db is None:
+            return
+        d = dialogs.HealthDialog(self, self.db, self.config, self._show_entry_from_report,
+                                 lambda: self.changed(refresh=False))
+        d.run()
+        d.destroy()
+
+    def _show_entry_from_report(self, e):
+        g = e.parent
+        if g is not None:
+            self._select_group_uuid(g.uuid)
+        self._select_entry_el(e.el)
 
     def special(self, name):
         if self.db is None:
             return
         labels = {"all": "All entries", "expired": "Expired entries", "soon": "Expiring within 7 days",
                   "otp": "Entries with OTP", "dupes": "Entries sharing a password",
-                  "weak": "Weak passwords (< 64 bits)", "recent": "Recently modified"}
+                  "weak": "Weak passwords (< %d bits)" % health.WEAK_BITS, "recent": "Recently modified",
+                  "old": "Passwords not changed in %d months" % (
+                      self.config.get("health_max_age_months", health.DEFAULT_MAX_AGE_MONTHS)
+                      or health.DEFAULT_MAX_AGE_MONTHS)}
         self.filter_mode = ("special", name, labels.get(name, name))
         self._suspend_group_sel = True
         self.group_view.get_selection().unselect_all()

@@ -7,6 +7,9 @@ The version is set in one place, [`velkey/__init__.py`](velkey/__init__.py). To 
 
 ## [Unreleased]
 
+### Changed
+- The password strength meter (and *Find → Weak Passwords*) now also notices very common words (`Password1!`, `P@ssw0rd`), runs like `aaaa` and sequences like `abc123` or `qwerty`, which it used to rate too high.
+
 ### Security
 - Auto-Type could type a password saved for one site into another person's site on the same shared host, e.g. an entry for `alice.github.io` into a page on `evil.github.io` (also `vercel.app`, `myshopify.com`, `s3.amazonaws.com` and similar). Velkey now decides what counts as "the same site" with the Public Suffix List, which ships with Velkey (nothing is downloaded). Matching by window title uses the same rules.
 
@@ -20,6 +23,7 @@ The version is set in one place, [`velkey/__init__.py`](velkey/__init__.py). To 
 
 ### Added
 - **Merge.** When a sync tool or another KeePass app changed the database file while Velkey had it open, saving now offers **Merge and Save** (the default), **Overwrite** or **Cancel**. Merging works like KeePassXC: entries and groups are matched by their ID, the newer change wins and the other version is kept in the entry's history, moves and deletions carry over, and attachments and custom icons come along. New *File → Merge From Database…* merges any other copy of the database.
+- **Password health report** (*Tools → Password Health Report…*): a sortable list of entries with no password, a weak, reused or old password, or an expired / soon-expiring date. Checked offline and never saved. *Exclude from Report* uses KeePassXC's flag, so both apps agree. New *Find → Old Passwords*.
 - **YubiKey unlock (experimental).** A database can require a YubiKey (HMAC-SHA1 challenge-response, compatible with KeePassXC) in addition to its password or key file: choose the slot on the unlock screen, when creating a database or in *File → Change Master Key…*. Needs Yubico's `ykchalresp` or `ykman`; the option is hidden without them. Not yet verified with a real YubiKey.
 - *Tools → Options → Auto-Type → Strict address match* (off by default): only type into a page on the entry's exact host or below it.
 
