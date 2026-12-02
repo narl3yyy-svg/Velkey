@@ -25,6 +25,9 @@ The version is set in one place, [`velkey/__init__.py`](velkey/__init__.py). To 
 ### Deprecated
 - Settings saved by the app before it was renamed Velkey are now copied to `~/.config/velkey/config.json` the first time Velkey starts. A later release will stop looking for the old settings file; start this version once before upgrading past it.
 
+### Documentation
+- The README is now short: what Velkey is, install, quick start, security and links. Everything else moved, unchanged, into [`docs/`](docs/): a [user guide](docs/guide.md), [Auto-Type](docs/auto-type.md), [custom sequences](docs/auto-type-sequences.md), [hot key setup](docs/hotkey-setup.md), [two-factor codes](docs/totp.md), [macOS](docs/macos.md) and the [FAQ](docs/faq.md).
+
 ### Internal
 - The three largest source files are split into packages, with no change in behaviour: `velkey/window/` (one part of the main window per module), `velkey/dialogs/` (one dialog per module) and `velkey/autotype/`, whose security-critical matching code now imports and is tested without GTK.
 

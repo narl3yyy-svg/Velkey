@@ -32,5 +32,5 @@ were left out: they need a hand-written low-level protocol that could not be tes
 - The slot number per file is remembered in the settings (not a secret); the response never is.
 - Before a database is created or re-keyed with a hardware key, Velkey challenges the key once, so a
   slot that is not set up cannot lock the user out.
-- Until verified on real hardware with KeePassXC, the README marks the feature experimental and
+- Until verified on real hardware with KeePassXC, the user guide ([docs/guide.md](../guide.md#yubikey-unlock-experimental)) marks the feature experimental and
   advises keeping an unprotected copy.
