@@ -63,7 +63,10 @@ class Config:
         self.path = os.path.join(self.dir, "config.json")
         self.data = {}
         src = self.path
-        legacy = os.path.join(base, "pass" + "key", "config.json")  # pre-rename settings
+        # Settings from before the rename. Read once and saved to the new
+        # place right away, so a later release can drop this fallback. The
+        # old file is left where it is.
+        legacy = os.path.join(base, "pass" + "key", "config.json")
         if not os.path.exists(src) and os.path.exists(legacy):
             src = legacy
         try:
@@ -71,6 +74,8 @@ class Config:
                 self.data = json.load(f)
         except (OSError, ValueError):
             self.data = {}
+        if src == legacy and self.data:
+            self.save()
 
     def get(self, key, default=None):
         if key in self.data:

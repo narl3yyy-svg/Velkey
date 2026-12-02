@@ -22,6 +22,9 @@ The version is set in one place, [`velkey/__init__.py`](velkey/__init__.py). To 
 - The settings file (`~/.config/velkey/config.json`, which lists your database and key-file paths) is now readable only by you, and an existing `~/.config/velkey` folder that others could read is tightened to owner-only.
 - Saving a database now also flushes the folder entry to disk, so a power cut right after saving cannot bring back the old file.
 
+### Deprecated
+- Settings saved by the app before it was renamed Velkey are now copied to `~/.config/velkey/config.json` the first time Velkey starts. A later release will stop looking for the old settings file; start this version once before upgrading past it.
+
 ### Internal
 - The three largest source files are split into packages, with no change in behaviour: `velkey/window/` (one part of the main window per module), `velkey/dialogs/` (one dialog per module) and `velkey/autotype/`, whose security-critical matching code now imports and is tested without GTK.
 

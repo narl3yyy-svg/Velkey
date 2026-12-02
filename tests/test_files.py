@@ -47,6 +47,38 @@ class TestConfigPermissions(TempDir):
             self.assertEqual(f.read(), "untouched")
 
 
+class TestLegacyConfig(TempDir):
+    def legacy(self, data):
+        d = os.path.join(self.dir, "pass" + "key")
+        os.makedirs(d)
+        with open(os.path.join(d, "config.json"), "w") as f:
+            json.dump(data, f)
+        return os.path.join(d, "config.json")
+
+    def make(self):
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": self.dir}):
+            return config.Config()
+
+    def test_old_settings_are_moved_to_the_new_place_on_load(self):
+        old = self.legacy({"last_file": "~/Demo.kdbx", "clipboard_timeout": 20})
+        c = self.make()
+        self.assertEqual(c.get("clipboard_timeout"), 20)
+        with open(c.path) as f:
+            self.assertEqual(json.load(f)["last_file"], "~/Demo.kdbx")
+        self.assertEqual(stat.S_IMODE(os.stat(c.path).st_mode), 0o600)
+        self.assertTrue(os.path.exists(old))  # the old file is left alone
+
+    def test_new_settings_win_over_old_ones(self):
+        self.legacy({"clipboard_timeout": 20})
+        c = self.make()
+        c.set("clipboard_timeout", 30)
+        self.assertEqual(self.make().get("clipboard_timeout"), 30)
+
+    def test_nothing_written_without_old_settings(self):
+        c = self.make()
+        self.assertFalse(os.path.exists(c.path))
+
+
 class TestDurableSave(TempDir):
     def test_directory_is_fsynced_after_rename(self):
         path = self.path("demo.kdbx")
