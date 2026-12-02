@@ -3,22 +3,26 @@
 Velkey uses [semantic versioning](https://semver.org): `MAJOR.MINOR.PATCH`.
 While the major number is 0, Velkey is young and things may still change between minor versions.
 
-The version is set in one place, [`velkey/__init__.py`](velkey/__init__.py). To release a new one: change it there, add a section here, commit, then tag it (`git tag -a v0.2.0 -m "Velkey 0.2.0"` and `git push origin v0.2.0`).
+The version is set in one place, [`velkey/__init__.py`](velkey/__init__.py). To release a new one: change it there, add a section here, commit, then tag it (e.g. `git tag -a v0.3.0 -m "Velkey 0.3.0"` and `git push origin v0.3.0`).
 
-## [Unreleased]
+## [0.2.0] – 2026-12-01
+
+### Added
+- **Merge.** When a sync tool or another KeePass app changed the database file while Velkey had it open, saving now offers **Merge and Save** (the default), **Overwrite** or **Cancel**. Merging works like KeePassXC: entries and groups are matched by their ID, the newer change wins and the other version is kept in the entry's history, moves and deletions carry over, and attachments and custom icons come along. New *File → Merge From Database…* merges any other copy of the database.
+- **Password health report** (*Tools → Password Health Report…*): a sortable list of entries with no password, a weak, reused or old password, or an expired / soon-expiring date. Checked offline and never saved. *Exclude from Report* uses KeePassXC's flag, so both apps agree. New *Find → Old Passwords*.
+- **YubiKey unlock (experimental).** A database can require a YubiKey (HMAC-SHA1 challenge-response, compatible with KeePassXC) in addition to its password or key file: choose the slot on the unlock screen, when creating a database or in *File → Change Master Key…*. Needs Yubico's `ykchalresp` or `ykman`; the option is hidden without them. Not yet verified with a real YubiKey.
+- *Tools → Options → Auto-Type → Strict address match* (off by default): only type into a page on the entry's exact host or below it.
 
 ### Changed
 - The password strength meter (and *Find → Weak Passwords*) now also notices very common words (`Password1!`, `P@ssw0rd`), runs like `aaaa` and sequences like `abc123` or `qwerty`, which it used to rate too high.
 
 ### Security
 - Auto-Type could type a password saved for one site into another person's site on the same shared host, e.g. an entry for `alice.github.io` into a page on `evil.github.io` (also `vercel.app`, `myshopify.com`, `s3.amazonaws.com` and similar). Velkey now decides what counts as "the same site" with the Public Suffix List, which ships with Velkey (nothing is downloaded). Matching by window title uses the same rules.
-
 - A damaged or deliberately crafted database file could ask for absurd key-derivation settings (many gigabytes of memory, or hours of work) and freeze the computer before the password was even checked. Velkey now asks first ("This database asks for an unusually expensive unlock") when a file wants more than 4 GB of memory, more than 64 parallel lanes or an extremely long unlock, and refuses impossible values outright. Normal databases are not affected.
 - KeePass 2.x (KDBX 3.1) files: Velkey now checks the header checksum stored inside the database and refuses a file whose header was changed, as KeePass does.
 - Damaged files with truncated or oversized length fields now give a clear "file is damaged" message instead of an internal error.
 - Integrity checks of the database file now compare checksums in constant time.
 - Damaged Firefox session files can no longer make Velkey's page-URL lookup use unlimited memory; damaged Chrome and Firefox session files are simply ignored.
-
 - The settings file (`~/.config/velkey/config.json`, which lists your database and key-file paths) is now readable only by you, and an existing `~/.config/velkey` folder that others could read is tightened to owner-only.
 - Saving a database now also flushes the folder entry to disk, so a power cut right after saving cannot bring back the old file.
 
@@ -27,17 +31,11 @@ The version is set in one place, [`velkey/__init__.py`](velkey/__init__.py). To 
 
 ### Documentation
 - The README is now short: what Velkey is, install, quick start, security and links. Everything else moved, unchanged, into [`docs/`](docs/): a [user guide](docs/guide.md), [Auto-Type](docs/auto-type.md), [custom sequences](docs/auto-type-sequences.md), [hot key setup](docs/hotkey-setup.md), [two-factor codes](docs/totp.md), [macOS](docs/macos.md) and the [FAQ](docs/faq.md).
+- [`docs/gtk4-migration.md`](docs/gtk4-migration.md): what a future move to GTK 4 involves.
 
 ### Internal
 - The three largest source files are split into packages, with no change in behaviour: `velkey/window/` (one part of the main window per module), `velkey/dialogs/` (one dialog per module) and `velkey/autotype/`, whose security-critical matching code now imports and is tested without GTK.
-
-### Added
 - Fuzz tests for the file parsers (KeePass headers, browser session files), run on every change.
-- [`docs/gtk4-migration.md`](docs/gtk4-migration.md): what a future move to GTK 4 involves.
-- **Merge.** When a sync tool or another KeePass app changed the database file while Velkey had it open, saving now offers **Merge and Save** (the default), **Overwrite** or **Cancel**. Merging works like KeePassXC: entries and groups are matched by their ID, the newer change wins and the other version is kept in the entry's history, moves and deletions carry over, and attachments and custom icons come along. New *File → Merge From Database…* merges any other copy of the database.
-- **Password health report** (*Tools → Password Health Report…*): a sortable list of entries with no password, a weak, reused or old password, or an expired / soon-expiring date. Checked offline and never saved. *Exclude from Report* uses KeePassXC's flag, so both apps agree. New *Find → Old Passwords*.
-- **YubiKey unlock (experimental).** A database can require a YubiKey (HMAC-SHA1 challenge-response, compatible with KeePassXC) in addition to its password or key file: choose the slot on the unlock screen, when creating a database or in *File → Change Master Key…*. Needs Yubico's `ykchalresp` or `ykman`; the option is hidden without them. Not yet verified with a real YubiKey.
-- *Tools → Options → Auto-Type → Strict address match* (off by default): only type into a page on the entry's exact host or below it.
 
 ## [0.1.10] – 2026-11-28
 
