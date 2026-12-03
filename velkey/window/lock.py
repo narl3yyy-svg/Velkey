@@ -3,7 +3,7 @@ import time
 
 from gi.repository import GLib, Gdk, Gtk
 
-from .. import dialogs
+from .. import dialogs, memory
 
 
 class LockMixin:
@@ -35,6 +35,7 @@ class LockMixin:
         if start is not self.doc and start.page in self._docs:
             self._switch_to(start)
         self.config.save()  # positions etc. survive even if Velkey is killed while locked
+        memory.release()  # drop the decrypted databases now, and give the memory back
         return True
 
     def _lock_current(self, force=False):

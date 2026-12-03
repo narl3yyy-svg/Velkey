@@ -274,7 +274,7 @@ class EntriesMixin:
         # do not keep transient menu items in the action list
         self.action_widgets = [a for a in self.action_widgets if a[0].get_parent() is not m]
         del before
-        m.attach_to_widget(self.entry_view, None)
+        self._popup_once(m, self.entry_view)
         m.show_all()
         m.popup_at_pointer(ev)
 

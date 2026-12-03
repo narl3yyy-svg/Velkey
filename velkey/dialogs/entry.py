@@ -127,6 +127,7 @@ class EntryDialog(Gtk.Dialog):
             menu.append(mi)
         menu.show_all()
         preset.set_popup(menu)
+        self.connect("destroy", lambda *_: menu.destroy())  # it holds a handler on this dialog
         erow.pack_start(self.exp_cb, False, False, 0)
         erow.pack_start(self.exp_e, True, True, 0)
         erow.pack_start(preset, False, False, 0)

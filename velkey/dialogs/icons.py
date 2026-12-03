@@ -93,7 +93,7 @@ class IconPicker(Gtk.Dialog):
 
     def _fill_custom(self, sel=None):
         for c in self.cust.get_children():
-            self.cust.remove(c)
+            c.destroy()
         for uid, data in self.db.custom_icons():
             pb = theme.pixbuf_from_bytes(data, 24)
             if pb is None:

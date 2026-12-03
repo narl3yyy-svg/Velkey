@@ -473,7 +473,7 @@ class FilesMixin:
             mi = Gtk.MenuItem(label=self._doc_name(d))
             mi.connect("activate", lambda _m, d=d: self.copy_to_database(d))
             m.append(mi)
-        m.attach_to_widget(self.entry_view, None)
+        self._popup_once(m, self.entry_view)
         m.show_all()
         m.popup_at_widget(self.entry_view, Gdk.Gravity.NORTH, Gdk.Gravity.NORTH, None)
 

@@ -21,6 +21,20 @@ class UiMixin:
         bar.append(top)
         return menu
 
+    @staticmethod
+    def _popup_once(menu, widget):
+        """Attach a context menu built for one use to `widget`. It is destroyed
+        after it closes (later, so the chosen item still runs), and at the
+        latest when the next one is built. Attached menus otherwise live as
+        long as the view, with every handler and the entries they captured."""
+        for old in Gtk.Menu.get_for_attach_widget(widget):
+            if getattr(old, "_velkey_once", False):
+                old.destroy()
+        menu._velkey_once = True
+        menu.attach_to_widget(widget, None)
+        menu.connect("deactivate", lambda m: GLib.idle_add(m.destroy))
+        return menu
+
     def _fill_menu(self, menu, items):
         for it in items:
             if it is None:
@@ -300,9 +314,9 @@ class UiMixin:
 
     def _refresh_recent(self):
         for c in self.recent_box.get_children():
-            self.recent_box.remove(c)
+            c.destroy()
         for c in self.recent_menu.get_children():
-            self.recent_menu.remove(c)
+            c.destroy()
         rec = [p for p in self.config.get("recent_files") if os.path.exists(p)]
         self.recent_lbl.set_visible(bool(rec))
         for p in rec:

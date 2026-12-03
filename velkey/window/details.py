@@ -12,7 +12,7 @@ class DetailsMixin:
     def _clear_details(self):
         self._details_otp = None
         for c in self.details.get_children():
-            self.details.remove(c)
+            c.destroy()  # not just remove(): destroy drops the signal handlers, which hold the entry
 
     def _show_details(self, e):
         self._clear_details()

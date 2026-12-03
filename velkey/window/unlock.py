@@ -4,7 +4,7 @@ import threading
 
 from gi.repository import GLib, Gtk
 
-from .. import dialogs, hwkey, kdbx, theme, touchid
+from .. import dialogs, hwkey, kdbx, memory, theme, touchid
 from .common import C_OBJ
 
 
@@ -429,7 +429,9 @@ class UnlockMixin:
             self.tabs.remove_page(n)  # switches to the neighbouring tab
             del self._docs[doc.page]
             self._update_tab_bar()
+            memory.release()
             return
         path = self.db_path
         self.show_unlock(path)
         self.unlock_card.set_visible(path is not None)
+        memory.release()

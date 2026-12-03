@@ -96,7 +96,7 @@ class GroupsMixin:
                 None,
                 ("Empty _Recycle Bin", self.empty_recycle_bin),
             ])
-            m.attach_to_widget(view, None)
+            self._popup_once(m, view)
             m.show_all()
             m.popup_at_pointer(ev)
             return True
