@@ -5,7 +5,7 @@ While the major number is 0, Velkey is young and things may still change between
 
 The version is set in one place, [`velkey/__init__.py`](velkey/__init__.py). To release a new one: change it there, add a section here, commit, then tag it (e.g. `git tag -a v0.3.0 -m "Velkey 0.3.0"` and `git push origin v0.3.0`).
 
-## [Unreleased]
+## [0.2.1] – 2026-12-02
 
 ### Fixed
 - Memory leak: every right-click menu (on an entry, a group, or *Copy to Database*) stayed in memory for as long as Velkey ran, together with the entries it was opened on. Menus are now freed when they close.
