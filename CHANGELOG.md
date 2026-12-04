@@ -5,6 +5,12 @@ While the major number is 0, Velkey is young and things may still change between
 
 The version is set in one place, [`velkey/__init__.py`](velkey/__init__.py). To release a new one: change it there, add a section here, commit, then tag it (e.g. `git tag -a v0.3.0 -m "Velkey 0.3.0"` and `git push origin v0.3.0`).
 
+## [0.2.2] – 2026-12-03
+
+### Fixed
+- Clicking the tray icon now brings Velkey to the front on KDE Plasma (Wayland), instead of only highlighting it in the taskbar. Velkey now accepts the permission the panel sends with the click. Clicking again while Velkey is in front still hides it.
+- KDE Plasma (Wayland): *Minimize to tray instead of taskbar* (and *Lock on minimize*) often did nothing, and minimizing left Velkey in the taskbar. Velkey's KWin helper script, which reports minimizing, did not always start: KWin can give a new script the same number as one that is already running, and Velkey's "run" request then reached the other script. A helper left over from a Velkey that did not shut down cleanly also kept the new one from loading. Velkey now replaces the leftover and has KWin start the script directly. The same fix applies to the short KWin scripts Auto-Type uses on KDE.
+
 ## [0.2.1] – 2026-12-02
 
 ### Fixed
