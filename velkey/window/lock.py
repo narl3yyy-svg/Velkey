@@ -135,13 +135,18 @@ class LockMixin:
         self.config.data["column_widths"] = {k: c.get_width() for k, (c, r) in self.columns.items() if c.get_width() > 0}
         self.config.save()
 
-    def toggle_visible(self):
+    def toggle_visible(self, token=None):
+        """Tray click: hide Velkey if it is in front, otherwise bring it up.
+        token: Wayland activation token from the tray host; without it KWin's
+        focus-stealing prevention may only flash the taskbar entry."""
         if self.get_visible() and self.is_active():
             self.hide()
-        else:
-            self.show()
-            self.deiconify()
-            self.present()
+            return
+        self.show()
+        self.deiconify()
+        if token:
+            self.set_startup_id(token)
+        self.present()
 
     def _on_any_event(self, w, ev):
         if ev.type in (Gdk.EventType.KEY_PRESS, Gdk.EventType.BUTTON_PRESS, Gdk.EventType.MOTION_NOTIFY,

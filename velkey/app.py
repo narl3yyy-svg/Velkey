@@ -101,7 +101,7 @@ class VelkeyApp(Gtk.Application):
 
     def _tray_toggle(self):
         if self.window is not None:
-            self.window.toggle_visible()
+            self.window.toggle_visible(self.tray.take_token() if self.tray else None)
 
     def notify(self, title, body):
         n = Gio.Notification.new(title)

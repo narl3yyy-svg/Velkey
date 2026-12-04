@@ -21,6 +21,7 @@ SNI_XML = """<node>
   <method name="SecondaryActivate"><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
   <method name="ContextMenu"><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
   <method name="Scroll"><arg type="i" direction="in"/><arg type="s" direction="in"/></method>
+  <method name="ProvideXdgActivationToken"><arg type="s" direction="in"/></method>
   <signal name="NewIcon"/>
   <signal name="NewToolTip"/>
   <signal name="NewStatus"><arg type="s"/></signal>
@@ -103,6 +104,7 @@ class Tray:
     def __init__(self, on_activate, items, icon_name="velkey", icon_path=None):
         """items: list of (id, label, callback) — label None means separator."""
         self.on_activate = on_activate
+        self.token = None
         self.items = items
         self.icon_name = icon_name
         self.icon_path = icon_path if icon_path is not None else (ICONS_DIR if os.path.isdir(ICONS_DIR) else "")
@@ -172,8 +174,16 @@ class Tray:
              "Menu": ("o", "/MenuBar")}.get(prop)
         return GLib.Variant(*v) if v else None
 
+    def take_token(self):
+        """The Wayland activation token the tray host sent with the last click
+        (KDE Plasma 5.25+), or None. Lets the window come to the front."""
+        token, self.token = self.token, None
+        return token
+
     def _sni_call(self, conn, sender, path, iface, method, params, inv):
-        if method in ("Activate", "SecondaryActivate"):
+        if method == "ProvideXdgActivationToken":
+            self.token = params.unpack()[0] or None
+        elif method in ("Activate", "SecondaryActivate"):
             GLib.idle_add(lambda: (self.on_activate(), False)[1])
         inv.return_value(None)
 

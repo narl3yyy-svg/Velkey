@@ -186,7 +186,12 @@ class WindowProbe:
         if self._reg is None or self._watching:
             return self._watching
         import json
-        self._unload(MINIMIZE_WATCH_PLUGIN)  # left over from a Velkey that crashed
+        # A script of that name left over from a Velkey that did not shut down
+        # cleanly (crash, killed, session ended) would keep KWin from loading
+        # ours, and minimizing would never be reported: remove it first and
+        # wait until KWin has really dropped it.
+        self._unload(MINIMIZE_WATCH_PLUGIN, wait=True)
+        self._wait_unloaded(MINIMIZE_WATCH_PLUGIN)
         js = MINIMIZE_WATCH_JS % (os.getpid(), json.dumps(self.conn.get_unique_name()))
         try:
             self._watch_cleanup = self._run_kwin(js, MINIMIZE_WATCH_PLUGIN)
@@ -202,6 +207,22 @@ class WindowProbe:
             self._on_minimized = None
             self._unload(MINIMIZE_WATCH_PLUGIN, wait=True)
             self._watch_cleanup()  # removes the script file
+
+    def _is_loaded(self, plugin):
+        try:
+            r = self.conn.call_sync("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "isScriptLoaded",
+                                    GLib.Variant("(s)", (plugin,)), None, Gio.DBusCallFlags.NONE, 1000, None)
+            return bool(r.unpack()[0])
+        except Exception:
+            return False
+
+    def _wait_unloaded(self, plugin, timeout=1.0):
+        """KWin removes an unloaded script a moment later; until then it refuses
+        to load another script of the same name."""
+        import time
+        end = time.monotonic() + timeout
+        while self._is_loaded(plugin) and time.monotonic() < end:
+            time.sleep(0.02)
 
     def _unload(self, plugin, wait=False):
         try:
@@ -238,6 +259,20 @@ class WindowProbe:
                                     GLib.Variant("(ss)", (path, plugin)), None, Gio.DBusCallFlags.NONE,
                                     2000, None)
             sid = r.unpack()[0]
+            if sid < 0:  # KWin refused, e.g. a script of that name is still loaded
+                raise RuntimeError("KWin did not load the script")
+            # KWin numbers scripts by how many are loaded, so after another
+            # script was unloaded ours can get the number (and D-Bus path) of
+            # one that is still running; "run" on that path then does nothing.
+            # Scripting.start runs every loaded script that is not running yet.
+            try:
+                self.conn.call_sync("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "start", None, None,
+                                    Gio.DBusCallFlags.NONE, 2000, None)
+                if keep:
+                    GLib.timeout_add_seconds(10, lambda: (_unlink(path), False)[1])
+                return cleanup
+            except GLib.Error:
+                pass  # older KWin: run it by its path
             for p in ("/Scripting/Script%d" % sid, "/%d" % sid):
                 try:
                     self.conn.call_sync("org.kde.KWin", p, "org.kde.kwin.Script", "run", None, None,
